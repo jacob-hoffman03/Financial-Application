@@ -1,6 +1,6 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
-import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.4.1';
+import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.4.2';
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {
@@ -53,13 +53,28 @@ export function build(p, today = new Date()) {
     }
   }
 
-  /* ---- income by month (pay date), per job ---- */
+  /* ---- cash deposits beyond your paystubs (bank statements): each month's cash & check
+     deposits, less the tips paid outside the check by jobs whose stub has no gross-tips column
+     (those tips arrive as cash). What's left is cash income no paystub shows, like cash tips. ---- */
+  const cashByM = new Map();
+  const dep = (p.history?.deposits || []).filter(d => d.date.getFullYear() === year);
+  for (let m = 0; m < 12; m++) {
+    const inM = dep.filter(d => d.date.getMonth() === m);
+    if (!inM.length) continue;
+    const cashTips = sum(jobs.flatMap(j => j.actual.filter(s => s.date.getFullYear() === year && s.date.getMonth() === m && s.grossTips == null).map(s => s.kept || 0)));
+    cashByM.set(m, r2(Math.max(0, sum(inM.map(d => d.cash)) - cashTips)));
+  }
+  const cashMonths = [...cashByM.entries()].filter(([m]) => m < thisMonth).slice(-6).map(e => e[1]);
+  const cashAvg = cashMonths.length >= 3 ? r2(mean(cashMonths)) : 0;
+
+  /* ---- income by month (pay date), per job, plus that cash ---- */
   const months = MONTHS.map((label, m) => {
     const stubs = jobs.map(j => j.actual.filter(s => s.date.getFullYear() === year && s.date.getMonth() === m));
     const byJob = stubs.map((ss, ji) => r2(sum(ss.map(s => s.takeHome)) + (jobs[ji].earlier?.m === m ? jobs[ji].earlier.takeHome : 0)));
     const all = stubs.flat();
+    const cash = cashByM.get(m) || 0;
     return {
-      m, label, byJob, total: r2(sum(byJob)),
+      m, label, byJob, cash, total: r2(sum(byJob) + cash),
       checks: all.map(s => s.takeHome),
       hours: r2(sum(all.map(s => (s.hours || 0) + (s.otHours || 0)))),
       partial: m === thisMonth,
@@ -84,15 +99,14 @@ export function build(p, today = new Date()) {
   sc.fromSheet = fromSheet;
 
   const bills = p.bills.monthly || 0;
-  const futureGroups = p.bills.groups.filter(g => g.future);
-  const future = p.bills.futureMonthly || 0;
+  // "Future Use" groups in the sheet (like a move) are left out of the app on purpose
+  const billGroups = { ...p.bills, groups: p.bills.groups.filter(g => !g.future) };
   const left = { low: sc.low - bills, mid: sc.mid - bills, high: sc.high - bills };
-  const withFuture = { low: left.low - future, mid: left.mid - future, high: left.high - future };
 
   /* ---- savings projection: what you'd set aside over the next 12 months ---- */
   const proj = Array.from({ length: 12 }, (_, i) => {
     const k = i + 1, d = addMonths(today, k);
-    return { date: d, label: MONTHS[d.getMonth()], low: left.low * k, mid: left.mid * k, high: left.high * k, move: withFuture.mid * k };
+    return { date: d, label: MONTHS[d.getMonth()], low: left.low * k, mid: left.mid * k, high: left.high * k };
   });
 
   /* ---- year to date, from the paychecks themselves ---- */
@@ -109,6 +123,9 @@ export function build(p, today = new Date()) {
   ytd.earlierTax = r2(sum(jobs.map(j => j.earlier?.tax || 0)));
   ytd.gross = r2(ytd.gross + ytd.earlier); ytd.tax = r2(ytd.tax + ytd.earlierTax);
   ytd.takeHome = r2(ytd.takeHome + ytd.earlier - ytd.earlierTax);
+  ytd.paystubs = ytd.takeHome;   // matches the sheet's NET column
+  ytd.cash = r2(sum([...cashByM.values()]));
+  ytd.takeHome = r2(ytd.paystubs + ytd.cash);
   ytd.other = r2(Math.max(0, ytd.gross - ytd.tax - ytd.takeHome));
   const taxes = { fed: 0, ss: 0, med: 0, state: 0, sdi: 0 };
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
@@ -116,6 +133,13 @@ export function build(p, today = new Date()) {
   const paydays = forecastPaydays(jobs, today);
   const H = p.history || { has: false, cards: [], bank: [], other: [], stubs: [], summary: [], deposits: [] };
   H.deposits = H.deposits || [];
+  // A planned row that repeats another card's planned row for the same month (same spending and
+  // the same payment) was most likely copied by mistake: keep the card's limit, skip the plan.
+  p.cards.forEach((c, ci) => c.statements.forEach(s => {
+    if (!s.projected || !(s.purchases > 0 || s.payments > 0)) return;
+    const twin = p.cards.slice(0, ci).find(o => o.statements.some(t => t.projected && t.month === s.month && t.purchases === s.purchases && t.payments === s.payments));
+    if (twin) s.copiedFrom = twin.name;
+  }));
   const cards = p.cards.map(c => creditCard(c, AHEAD, cardPast(c, H)));
   const fico = ficoSeries(p.cards, today);
   const live = cards.filter(c => c.current && !c.current.projected);
@@ -126,9 +150,9 @@ export function build(p, today = new Date()) {
   util.value = util.limit ? util.balance / util.limit : null;
 
   const M = {
-    title: p.title, today, year, thisMonth, jobs, months, full, avgMonth,
+    title: p.title, today, year, thisMonth, jobs, months, full, avgMonth, cashAvg, cashByM,
     trend: recent6.length && prev6.length ? avgMonth - mean(prev6.map(x => x.total)) : null,
-    sc, bills: p.bills, billsMonthly: bills, future, futureGroups, left, withFuture, proj,
+    sc, bills: billGroups, billsMonthly: bills, left, proj,
     ytd, taxes, paydays, cards, fico, util,
     saveRate: p.bills.saveRate || 0.3,
     saveTarget: p.bills.saveTarget,
@@ -383,13 +407,14 @@ function buildOutlook(M) {
     const done = jobs.map(j => j.actual.filter(s => s.date.getFullYear() === y && s.date.getMonth() === m));
     const byJob = jobs.map((_, ji) => r2(sum(done[ji].map(s => s.takeHome)) + sum(inM.filter(p => p.ji === ji).map(p => p.v))));
     const counts = jobs.map((_, ji) => done[ji].length + inM.filter(p => p.ji === ji).length);
-    const income = r2(sum(byJob)), sd = Math.sqrt(sum(inM.map(p => p.sd ** 2)));
+    const cash = y === M.year && M.cashByM.has(m) ? M.cashByM.get(m) : M.cashAvg;
+    const income = r2(sum(byJob) + cash), sd = Math.sqrt(sum(inM.map(p => p.sd ** 2)));
     const left = r2(income - bills);
     cum += left; cumVar += sd ** 2;
     months.push({
       k, date: d, year: y, m, label: MONTHS[m], current: k === 0,
       sofar: k === 0 ? r2(sum(done.flat().map(s => s.takeHome))) : 0,
-      income, lo: r2(Math.max(0, income - sd)), hi: r2(income + sd), byJob, counts,
+      income, lo: r2(Math.max(0, income - sd)), hi: r2(income + sd), byJob, cash, counts,
       extra: counts.map((c, ji) => !!R[ji] && c > R[ji].usual),
       planned: inM.filter(p => p.listed).length, estimated: inM.filter(p => !p.listed).length,
       left, leftLo: r2(income - sd - bills), leftHi: r2(income + sd - bills),
@@ -465,7 +490,8 @@ function cardPast(c, H) {
 function creditCard(c, ahead = 3, past = []) {
   const act = c.statements.filter(s => !s.projected && s.limit != null);
   const current = act[act.length - 1] || c.statements[c.statements.length - 1] || null;
-  const next = c.statements.find(s => s.projected) || null;
+  const next = c.statements.find(s => s.projected && !s.copiedFrom) || null;
+  const copied = c.statements.find(s => s.copiedFrom) || null;
   const all = [...past, ...act];
   let streak = 0;
   for (let i = all.length - 1; i >= 0; i--) {
@@ -487,7 +513,7 @@ function creditCard(c, ahead = 3, past = []) {
   const recent = act.slice(-3);
   const avgPurchases = mean(recent.map(s => s.purchases || 0));
   // the next statements: the ones planned in your sheet, then estimates from your last three
-  const plan = c.statements.filter(s => s.projected).map(s => ({ ...s, planned: true }));
+  const plan = c.statements.filter(s => s.projected && !s.copiedFrom).map(s => ({ ...s, planned: true }));
   const est = [];
   if (act.length) {
     const lastS = plan[plan.length - 1] || current;
@@ -510,7 +536,7 @@ function creditCard(c, ahead = 3, past = []) {
     since: all[0]?.date || null, interestPaid: r2(sum(past.map(s => s.interest || 0))),
     interestByYear: past.reduce((o, s) => { const y = s.date.getFullYear(); o[y] = r2((o[y] || 0) + (s.interest || 0)); return o; }, {}),
     ahead: [...plan, ...est].slice(0, Math.max(ahead, plan.length)),
-    isNew: act.length === 0,
+    isNew: act.length === 0, copied,
   };
 }
 
@@ -594,25 +620,6 @@ function buildGoals(M) {
     word: isFinite(efMonths) ? (efMonths <= 12 ? 'Within a year' : 'Over a year') : 'Not yet',
     note: isFinite(efMonths) ? `Putting ${money(left.mid)} aside a month gets you there by ${monthYear(addMonths(today, Math.ceil(efMonths)))}.` : 'Bills take your whole Mid month right now.',
   });
-  if (future > 0) {
-    const name = M.futureGroups.map(x => x.name).join(' & ');
-    const w = M.withFuture;
-    const lv = w.low >= 0 ? 'low' : w.mid >= 0 ? 'mid' : w.high >= 0 ? 'high' : null;
-    // the sheet's Mid is a plan; also say what your recent paychecks would leave
-    const n6 = Math.min(6, M.full.length), real = n6 >= 3 ? M.avgMonth - bills - future : null;
-    const lately = real != null ? ` Your last ${n6} months (${money(M.avgMonth)} a month) would leave ${signed(real)}.` : '';
-    g.push({
-      id: 'move', cat: 'bills', icon: 'home',
-      name: `${name} plan`, big: money(bills + future), unit: 'bills / month',
-      label: `${money(future)} a month on top of today's bills`,
-      progress: sc.mid > 0 ? clamp(sc.mid / (bills + future), 0, 1) : 0,
-      state: lv === 'low' || lv === 'mid' ? 'good' : lv === 'high' ? 'mid' : 'bad',
-      word: lv === 'low' ? 'Fits any month' : lv === 'mid' ? 'Fits a Mid month' : lv === 'high' ? 'High months only' : 'Not yet',
-      note: lv === 'mid' || lv === 'low'
-        ? `You'd keep ${signed(w.mid)} a month at Mid.${lately}`
-        : `At your sheet's Mid you'd be ${signed(w.mid)} a month${lv === 'high' ? `; a High month leaves ${signed(w.high)}` : ''}.${lately}`,
-    });
-  }
   if (M.accounts?.loan?.payoff) {
     const L = M.accounts.loan;
     g.push({
@@ -746,15 +753,6 @@ function buildFocus(M) {
       cat: 'score', icon: 'score', tone: 'info',
       title: `Credit score ${Math.round(at.low)}⁠–⁠${Math.round(at.high)} by ${monthName(at.m)}`, target: String(Math.round(at.high)), when: monthName(at.m),
       text: 800 - f.last.score > 0 ? `${800 - f.last.score} points from 800.` : 'Already Exceptional.', open: 'score',
-    });
-  }
-  // a future plan (e.g. moving) tried against the coming months
-  if (M.future > 0) {
-    const name = M.futureGroups.map(x => x.name).join(' & '), fits = next.filter(x => x.left - M.future >= 0);
-    F.push({
-      cat: 'bills', icon: 'home', tone: fits.length === next.length ? 'good' : fits.length ? 'mid' : 'bad',
-      title: `${name} plan fits ${fits.length} of the next ${next.length} months`, target: money(M.future), when: `Through ${last}`,
-      text: `It adds ${money(M.future)} a month to your bills.`, open: 'bills',
     });
   }
   return F;

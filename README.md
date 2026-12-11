@@ -15,8 +15,8 @@ app. It reads your own **Google Sheet** planner, so when you update the sheet, S
 | Card | Past | Now | Ahead |
 |---|---|---|---|
 | **Monthly Flow** | Plan vs what your accounts really kept, month by month | This month, savings goal, Low / Mid / High | 3, 6 or 12 months of left-over |
-| **Income** | Take-home by month, year by year (W-2s, paystubs, bank deposits) | This month, next paydays, your real Low / Mid / High | 3, 6 or 12 months from your pay rhythm |
-| **Bills** | What went on your cards, every month you have | Bills by group | Next 12 months with "Future Use" plans |
+| **Income** | Take-home by month (paystubs plus cash deposits no paystub shows), year by year (W-2s, paystubs, bank deposits) | This month, next paydays, your real Low / Mid / High | 3, 6 or 12 months from your pay rhythm |
+| **Bills** | What went on your cards, every month you have | Bills by group | Next 12 months of bills |
 | **Credit Score** | FICO by month | Score, utilization, what moves it | Next six months |
 | **Accounts** *(history sheet)* | Cash since your first statement, year by year, the car loan | Checking, savings, certificate, emergency fund | Cash ahead (your plan × what you really keep), loan payoff |
 | **Each credit card** | Every statement, interest paid, paid-in-full streak | Balance and utilization | Next statements, planned or estimated |
@@ -50,7 +50,7 @@ Stack syncs when you open it (or tap the sync button). After you edit the script
 Stack finds tabs by name and reads the rows the way your planner lays them out:
 
 - **Bills**: groups of bills (`Total (Car)` rows, items with an amount and the card that pays them,
-  `^` marks an estimate), `Total (X) Future Use` for a plan you haven't started, `Net Bills`, and
+  `^` marks an estimate; `Total (X) Future Use` groups are ignored), `Net Bills`, and
   the per-job Low / Mid / High income rows.
 - **Statements**: one block per card titled `Name Statement`, with `(G/0.35%)` for the utilization
   goal, then a row per statement: date, limit, purchases, payments, balance, available, %, FICO.

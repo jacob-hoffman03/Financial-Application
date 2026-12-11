@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=1.4.1';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.4.1';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.4.1';
-import { I } from './icons.js?v=1.4.1';
-import { face } from './cards.js?v=1.4.1';
+import { chart, key, shares, stats, ranged } from './charts.js?v=1.4.2';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.4.2';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.4.2';
+import { I } from './icons.js?v=1.4.2';
+import { face } from './cards.js?v=1.4.2';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -303,26 +303,26 @@ function flow(card, M, b) {
     ...n3.map(x => ({ l: monthYear(x.date), v: signed(x.left), s: `${money(x.income)} in${x.extra.some(Boolean) ? ' · extra payday' : ''}` })),
     ...(y ? [{ l: `Through ${monthYear(y.date)}`, v: signed(y.cum), s: `${signed(y.cumLo)} to ${signed(y.cumHi)}` }] : []),
   ]);
-  ahead += M.goals.filter(g => g.id === 'move').map(goalCard).join('');
   return [past, now, ahead];
 }
 
 /* ---- Income ---- */
 function income(card, M, b) {
   const O = M.outlook, T = M.thisMonth, full = M.full;
-  const jobKey = M.jobs.length > 1 ? [['sq', M.jobs[0].name], ['sq2', M.jobs.slice(1).map(j => j.name).join(' + ')]] : [['sq', M.jobs[0]?.name || 'Take-home']];
-  const byJob = (by, counts) => (M.jobs.length > 1 ? ' · ' + M.jobs.map((j, i) => `${j.name} ${money(by[i])}${counts ? ` (${counts[i]} paydays)` : ''}`).join(', ') : '');
+  const cashK = M.ytd.cash > 0 ? ' + cash deposits' : '';
+  const jobKey = M.jobs.length > 1 ? [['sq', M.jobs[0].name], ['sq2', M.jobs.slice(1).map(j => j.name).join(' + ') + cashK]] : [['sq', (M.jobs[0]?.name || 'Take-home') + cashK]];
+  const byJob = (by, counts, cash) => (M.jobs.length > 1 || cash ? ' · ' + [...M.jobs.map((j, i) => `${j.name} ${money(by[i])}${counts ? ` (${counts[i]} paydays)` : ''}`), ...(cash ? [`cash deposits ${money(cash)}`] : [])].join(', ') : '');
 
   /* past: this year month by month, then year by year */
   const stack = chart({
     kind: 'stack', color: CAT.income, label: 'Take-home by month',
-    cols: full.map(m => ({ label: m.label, a: m.byJob[0] || 0, b: sum(m.byJob.slice(1)), m })),
-    read: c => `${c.label} · ${money(c.m.total)}${byJob(c.m.byJob)}`,
+    cols: full.map(m => ({ label: m.label, a: m.byJob[0] || 0, b: sum(m.byJob.slice(1)) + (m.cash || 0), m })),
+    read: c => `${c.label} · ${money(c.m.total)}${byJob(c.m.byJob, null, c.m.cash)}`,
   });
-  const top = best(full, m => m.total), perHour = M.ytd.hours ? (M.ytd.takeHome - M.ytd.earlier + M.ytd.earlierTax) / M.ytd.hours : null; // hours are only on listed checks
+  const top = best(full, m => m.total), perHour = M.ytd.hours ? (M.ytd.paystubs - M.ytd.earlier + M.ytd.earlierTax) / M.ytd.hours : null; // listed checks only
   let past = hc({
     cat: 'income', icon: 'income', eyebrow: `Take-home · ${M.year}`, big: money(M.ytd.takeHome), unit: 'so far',
-    label: `About ${money(M.avgMonth)} a month lately`,
+    label: M.ytd.cash > 0 ? `${money(M.ytd.paystubs)} on paystubs + ${money(M.ytd.cash)} in cash deposits no paystub shows` : `About ${money(M.avgMonth)} a month lately`,
     tline: M.trend != null ? `${trendLine(M.trend)} a month vs the 6 months before` : '', tone: M.trend >= 0 ? 'up' : 'down',
     body: b.slot(stack) + key(jobKey),
   }) + stats([
@@ -396,7 +396,7 @@ function income(card, M, b) {
 
 /* ---- Bills ---- */
 function bills(card, M, b) {
-  const groups = M.bills.groups, cur = groups.filter(g => !g.future), fut = groups.filter(g => g.future);
+  const groups = M.bills.groups, cur = groups;
   const items = cur.flatMap(g => g.items), ratio = M.sc.mid ? M.billsMonthly / M.sc.mid : null;
 
   /* past: what really went on your cards, every month you have */
@@ -435,24 +435,20 @@ function bills(card, M, b) {
     state: ratio <= 0.5 ? 'good' : ratio <= 0.6 ? 'mid' : 'bad', word: ratio <= 0.5 ? 'On track' : ratio <= 0.6 ? 'A bit high' : 'High',
     note: ratio <= 0.5 ? `${money(M.sc.mid * 0.5 - M.billsMonthly)} of room under 50%.` : `${money(M.billsMonthly - M.sc.mid * 0.5)} over 50%.`,
   });
-  const est = groups.flatMap(gr => gr.items.filter(i => i.estimate).map(i => ({ ...i, group: gr.name, future: gr.future })));
-  if (est.length) now += sec('Estimates to confirm', rows(est.map(i => ({ t: i.name, s: `${i.group}${i.future ? ' (future)' : ''}`, v: money(i.amount, true) }))), 'Marked ^ in your sheet');
+  const est = groups.flatMap(gr => gr.items.filter(i => i.estimate).map(i => ({ ...i, group: gr.name })));
+  if (est.length) now += sec('Estimates to confirm', rows(est.map(i => ({ t: i.name, s: i.group, v: money(i.amount, true) }))), 'Marked ^ in your sheet');
 
-  /* ahead: the next year of bills, with the future plan on top */
+  /* ahead: the next year of bills */
   const P = M.proj;
   let ahead = hc({
-    cat: 'bills', icon: 'trend', eyebrow: 'Next 12 months', big: money((M.billsMonthly + M.future) * 12), unit: M.future ? 'with the plan' : 'in bills',
-    label: M.future ? `${money(M.billsMonthly * 12)} today + ${money(M.future * 12)} for ${fut.map(x => x.name).join(' & ')}` : 'Today’s bills, every month',
+    cat: 'bills', icon: 'trend', eyebrow: 'Next 12 months', big: money(M.billsMonthly * 12), unit: 'in bills',
+    label: 'Today’s bills, every month',
     body: b.slot(chart({
       kind: 'stack', color: CAT.bills, label: 'Bills over the next 12 months',
-      cols: P.map((p, i) => ({ label: p.label, b: M.billsMonthly * (i + 1), a: M.future * (i + 1), date: p.date })),
-      read: c => `By ${monthYear(c.date)} · ${money(c.b)} in today’s bills${M.future ? ` + ${money(c.a)} for the plan` : ''}`,
-    })) + key(M.future ? [['sq2', 'Today’s bills'], ['sq', 'Plan']] : [['sq2', 'Bills']]),
+      cols: P.map((p, i) => ({ label: p.label, b: M.billsMonthly * (i + 1), a: 0, date: p.date })),
+      read: c => `By ${monthYear(c.date)} · ${money(c.b)} in bills`,
+    })) + key([['sq2', 'Bills']]),
   });
-  if (M.future) {
-    ahead += M.goals.filter(x => x.id === 'move').map(goalCard).join('')
-      + fut.map(gr => fold(`${gr.name} plan`, `${money(gr.total, true)}/mo`, rows(gr.items.map(i => ({ t: i.name, tag: i.estimate ? 'estimate' : '', s: i.card || '', v: money(i.amount, true) }))))).join('');
-  }
   return [past, now, ahead];
 }
 
@@ -569,6 +565,9 @@ function accounts(card, M, b) {
   return [past, now, ahead];
 }
 
+/* a planned row that looks copied from another card's */
+const copiedNote = c => (c.copied ? note(`Its ${c.copied.label} row in your sheet repeats ${c.copied.copiedFrom}'s (${money(c.copied.purchases)} spent, ${money(c.copied.payments)} paid), so Stack leaves it out. Put this card's own plan in that row.`) : '');
+
 /* ---- a credit card ---- */
 function credit(card, M, b) {
   const c = card.card, cur = c.current, goal = c.goalUtil ?? 0.1;
@@ -577,7 +576,8 @@ function credit(card, M, b) {
     return [
       note('No statements yet. They show up here once the first one is in your sheet.'),
       hc({ cat: 'credit', icon: 'credit', eyebrow: c.name, big: money(cur?.limit), unit: 'limit', label: 'New card · no statements yet' }),
-      hc({ cat: 'credit', icon: 'trend', eyebrow: 'First statement', big: c.next ? money(c.next.balance, true) : '–', unit: 'balance', label: c.next ? `Planned: ${money(c.next.purchases)} spent, ${money(c.next.payments)} paid` : 'Nothing planned in your sheet yet' }),
+      hc({ cat: 'credit', icon: 'trend', eyebrow: 'First statement', big: c.next ? money(c.next.balance, true) : '–', unit: 'balance', label: c.next ? `Planned: ${money(c.next.purchases)} spent, ${money(c.next.payments)} paid` : c.copied ? 'No plan of its own yet' : 'Nothing planned in your sheet yet' })
+        + copiedNote(c),
     ];
   }
   /* past: every statement you have */
@@ -628,5 +628,5 @@ function credit(card, M, b) {
     { l: 'Expected use', v: pct(cur.limit ? (n.balance || 0) / cur.limit : 0, 2), s: `goal ${goalTxt}` },
     { l: 'Score effect', v: (n.balance || 0) <= cur.limit * 0.1 ? 'Helps' : 'Drags', s: (n.balance || 0) <= cur.limit * 0.1 ? 'under 10% used' : 'over 10% used' },
   ]) : '');
-  return [past, now, ahead];
+  return [past, now, ahead + copiedNote(c)];
 }

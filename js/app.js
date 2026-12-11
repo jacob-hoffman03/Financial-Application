@@ -1,17 +1,17 @@
 /* Stack: boot, the home screen, settings. */
-import { parsePlanner } from './parse.js?v=1.4.1';
-import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.4.1';
-import { demoSheets } from './demo.js?v=1.4.1';
-import { Deck } from './deck.js?v=1.4.1';
-import { walletCards, face } from './cards.js?v=1.4.1';
-import { openPanel, isOpen } from './panel.js?v=1.4.1';
-import { spark, chart, key } from './charts.js?v=1.4.1';
-import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.4.1';
-import { I } from './icons.js?v=1.4.1';
-import * as sync from './sync.js?v=1.4.1';
+import { parsePlanner } from './parse.js?v=1.4.2';
+import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.4.2';
+import { demoSheets } from './demo.js?v=1.4.2';
+import { Deck } from './deck.js?v=1.4.2';
+import { walletCards, face } from './cards.js?v=1.4.2';
+import { openPanel, isOpen } from './panel.js?v=1.4.2';
+import { spark, chart, key } from './charts.js?v=1.4.2';
+import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.4.2';
+import { I } from './icons.js?v=1.4.2';
+import * as sync from './sync.js?v=1.4.2';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '' };
 
 const deck = new Deck($('#deck'), {
