@@ -43,7 +43,7 @@ function barPath(x, y0, y1, w, r) {
  */
 export function chart(o) {
   const cols = o.cols, n = cols.length;
-  const HT = o.height || 170, L = 38, R = 6, T = 10, B = 22, pw = W - L - R, ph = HT - T - B;
+  const HT = o.height || 196, L = 38, R = 6, T = 10, B = 22, pw = W - L - R, ph = HT - T - B;
   const vals = [];
   for (const c of cols) {
     if (o.kind === 'range') { if (c.lo != null) vals.push(c.lo); if (c.hi != null) vals.push(c.hi); if (c.v != null) vals.push(c.v); }

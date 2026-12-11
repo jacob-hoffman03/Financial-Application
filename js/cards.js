@@ -59,7 +59,7 @@ export function face(card, M) {
         <div class="chip" aria-hidden="true"></div>
         <div class="cf-mid"><div class="cf-label">${c.isNew ? 'New card · first statement' : 'Balance · ' + esc(cur.label)}</div>
         <div class="cf-value">${money(bal, true)}</div>
-        <div class="cf-sub"><span>${cur ? pct(cur.util, 1) + ' used' : ''}</span><span>${cur ? money(cur.limit) + ' limit' : ''}</span></div></div></div>`;
+        <div class="cf-sub"><span>${cur ? pct(cur.util, cur.util > 0 && cur.util < 0.01 ? 2 : 1) + ' used' : ''}</span><span>${cur ? money(cur.limit) + ' limit' : ''}</span></div></div></div>`;
     }
   }
   return '';

@@ -88,6 +88,21 @@ export function build(p, today = new Date()) {
     checks: allActual.length,
   };
   ytd.other = r2(Math.max(0, ytd.gross - ytd.tax - ytd.takeHome));
+  // The sheet's running total can start above the first listed paycheck (pay from before the
+  // rows begin). Count that too, so the year's gross matches the sheet.
+  ytd.earlier = 0; ytd.earlierTax = 0;
+  for (const j of jobs) {
+    const a = j.actual.filter(s => s.date.getFullYear() === year), last = [...a].reverse().find(s => s.cum);
+    if (!last) continue;
+    const extra = last.cum.gross - sum(a.map(s => s.gross));
+    if (extra > 1) {
+      ytd.earlier += extra;
+      const tx = (last.cum.tax || 0) - sum(a.map(s => s.tax));
+      if (tx > 0 && tx < extra) ytd.earlierTax += tx;
+    }
+  }
+  ytd.earlier = r2(ytd.earlier); ytd.earlierTax = r2(ytd.earlierTax);
+  ytd.gross = r2(ytd.gross + ytd.earlier); ytd.tax = r2(ytd.tax + ytd.earlierTax);
   const taxes = { fed: 0, ss: 0, med: 0, state: 0, sdi: 0 };
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
 
@@ -135,7 +150,7 @@ function forecastPaydays(jobs, today) {
       if (g >= 6) gaps.push(g);
     }
     const every = Math.round(median(gaps.slice(-6))) || 14;
-    const items = j.stubs.filter(s => s.date > today).map(s => ({ job: j.name, date: s.date, amount: s.takeHome, lo: s.takeHome, hi: s.takeHome, listed: true }));
+    const items = j.stubs.filter(s => s.date > today).map(s => ({ job: j.name, date: s.date, amount: s.takeHome, lo: s.takeHome, hi: s.takeHome, listed: true, counted: !s.projected }));
     let d = new Date(j.stubs[j.stubs.length - 1].date);
     let guard = 0;
     while (items.length < 3 && guard++ < 60) {
@@ -314,18 +329,20 @@ function buildInsights(M) {
     const f = M.fico.forecast[0];
     out.push({
       cat: 'score', icon: 'score', tone: 'info',
-      title: `Credit score heading to ${f.fromSheet || f.low !== f.high ? `${Math.round(f.low)}–${Math.round(f.high)}` : Math.round(f.score)}`,
+      title: `Credit score heading to ${f.fromSheet || f.low !== f.high ? `${Math.round(f.low)}\u2060–\u2060${Math.round(f.high)}` : Math.round(f.score)}`,
       text: `${M.fico.last.score} now (${signedInt(M.fico.delta)} last month) · ${scoreBand(M.fico.last.score)}.`,
       open: 'score',
     });
   }
-  const next = M.paydays[0];
-  if (next) {
-    const days = Math.round((next.date - new Date(M.today.getFullYear(), M.today.getMonth(), M.today.getDate())) / 864e5);
+  // this month so far, plus the checks still coming before it ends
+  const cur = M.months.find(x => x.partial);
+  if (cur && M.billsMonthly > 0) {
+    const ahead = M.paydays.filter(p => !p.counted && p.date.getFullYear() === M.today.getFullYear() && p.date.getMonth() === cur.m && p.date >= M.today);
+    const coming = ahead.reduce((t, p) => t + p.amount, 0), end = cur.total + coming - M.billsMonthly;
     out.push({
-      cat: 'income', icon: 'pay', tone: 'info',
-      title: `Next payday ${days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`}`,
-      text: `${next.job} · ${next.listed ? money(next.amount) : `about ${money(next.amount)}`}.`,
+      cat: 'income', icon: 'pay', tone: end >= 0 ? 'good' : 'bad',
+      title: `${MONTHS[cur.m]} should end ${end >= 0 ? `${signed(end)} after bills` : `${money(-end)} short of bills`}`,
+      text: `${money(cur.total)} in your sheet so far${ahead.length ? ` + ${money(coming)} from ${ahead.length} more check${ahead.length === 1 ? '' : 's'}` : ''} − ${money(M.billsMonthly)} bills.`,
       open: 'income',
     });
   }

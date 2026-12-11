@@ -61,7 +61,7 @@ export function parsePlanner(input, { today = new Date() } = {}) {
   const payS = byName(/pay ?stub|paycheck|payroll/i) || byRows(r => r.some(c => /^H\s*\(\$/i.test(c)));
   const goalS = byName(/^goals?\b|\bgoals?$/i);
   return {
-    title: String(input?.title || 'Planner'),
+    title: String(input?.title || '').replace(/^[^\p{L}\p{N}]+/u, '').trim() || 'Planner',
     bills: billsS ? parseBills(billsS.rows) : parseBills([]),
     cards: stS ? parseStatements(stS.rows, today) : [],
     jobs: payS ? parsePaystubs(payS.rows, today) : [],
@@ -96,11 +96,15 @@ export function parseBills(rows) {
       let k = mi;
       while (k < r.length && isMoney(r[k]) && amts.length < 3) amts.push(r[k++]);
       const name = labels[labels.length - 1];
+      // a merged Card cell only reports its value on the first row it covers, so a blank card
+      // means "same card as the bill above" within a group
+      const prev = g.items[g.items.length - 1];
+      const card = k < r.length && !isMoney(r[k]) ? clean(r[k]) : prev ? prev.card : null;
       g.items.push({
         name: clean(name),
         amount: num(amts[0]),
         estimate: isEst(amts[0]) || isEst(name),
-        card: k < r.length && !isMoney(r[k]) ? clean(r[k]) : null,
+        card,
       });
       continue;
     }

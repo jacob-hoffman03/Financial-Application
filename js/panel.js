@@ -310,13 +310,15 @@ function income(card, M, b) {
     { label: 'State tax', value: t.state, color: '#7d8590' },
     { label: 'State disability (SDI)', value: t.sdi, color: '#7d8590' },
     ...(M.ytd.other > 1 ? [{ label: 'Tip-out & other', value: M.ytd.other, color: '#5a5f68', sub: 'Gross tips you didn’t keep', muted: true }] : []),
+    ...(M.ytd.earlier > 1 ? [{ label: 'Before the first listed check', value: M.ytd.earlier, color: '#5a5f68', sub: 'In your sheet’s running total', muted: true }] : []),
   ].filter(r => r.value > 0), v => money(v));
   const jobs = rows(M.jobs.map(j => {
     const a = j.actual.filter(s => s.date.getFullYear() === M.year);
     const hrs = sum(a.map(s => (s.hours || 0) + (s.otHours || 0)));
     return {
-      icon: I.income, color: CAT.income, t: j.name, s: `${j.role}${j.rate ? ` · ${money(j.rate, true)}/hr` : ''}${j.otRate ? ` · OT ${money(j.otRate, true)}` : ''}`,
-      v: money(sum(a.map(s => s.takeHome))), vs: hrs ? `${Math.round(hrs)} hrs · ${money(sum(a.map(s => s.takeHome)) / hrs, true)}/hr` : '',
+      icon: I.income, color: CAT.income, t: j.name,
+      s: `${j.role}${j.rate ? ` · ${money(j.rate, true)}/hr` : ''}${j.otRate ? ` (OT ${money(j.otRate, true)})` : ''}${hrs ? ` · ${money(sum(a.map(s => s.takeHome)) / hrs, true)}/hr take-home` : ''}`,
+      v: money(sum(a.map(s => s.takeHome))), vs: hrs ? `${Math.round(hrs).toLocaleString('en-US')} hrs` : '',
     };
   }));
   const overview = hc({
@@ -328,7 +330,7 @@ function income(card, M, b) {
     { l: 'Gross this year', v: money(M.ytd.gross), s: `${M.ytd.checks} paychecks` },
     { l: 'Taxes', v: money(M.ytd.tax), s: M.ytd.gross ? pct(M.ytd.tax / M.ytd.gross) + ' of gross' : '' },
     { l: 'Take-home', v: money(M.ytd.takeHome), s: 'checks + tips kept' },
-    { l: 'Hours worked', v: Math.round(M.ytd.hours).toLocaleString('en-US'), s: perHour ? money(perHour, true) + ' take-home / hr' : '' },
+    { l: 'Hours worked', v: Math.round(M.ytd.hours).toLocaleString('en-US'), s: perHour ? `${money(perHour, true)}/hr take-home` : '' },
   ]) + hc({
     cat: 'income', icon: 'pay', eyebrow: 'Paychecks', big: money(mean(recentChecks)), unit: 'per paycheck',
     label: 'Average of your last paychecks, with each month’s lowest and highest',
@@ -497,7 +499,7 @@ function credit(card, M, b) {
     const tone = cur.util <= Math.max(goal, 0.0001) + 0.0001 ? 'up' : cur.util <= 0.3 ? 'flat' : 'down';
     overview = hc({
       cat: 'credit', icon: 'credit', eyebrow: c.name, big: money(cur.balance, true), unit: 'balance',
-      label: `${cur.label} statement`, tline: `${pct(cur.util, 1)} used of ${money(cur.limit)}`, tone,
+      label: `${cur.label} statement`, tline: `${pct(cur.util, cur.util > 0 && cur.util < 0.01 ? 2 : 1)} used of ${money(cur.limit)}`, tone,
       body: b.slot(bars) + key([['sq', 'Purchases'], ['proj', 'Planned']]),
     }) + stats([
       { l: 'Limit', v: money(cur.limit), s: c.limitUps.length ? `raised in ${MONTHS[c.limitUps[c.limitUps.length - 1].month]}` : '' },
@@ -513,7 +515,7 @@ function credit(card, M, b) {
   const g = [];
   if (cur) {
     g.push({
-      cat: 'credit', icon: 'card', name: `Stay under ${pct(goal, 2)} used`, big: pct(cur.util ?? 0, 2), unit: 'used now',
+      cat: 'credit', icon: 'card', name: goal > 0 ? `Stay under ${pct(goal, goal < 0.1 ? 2 : 0)} used` : 'Pay it to $0 each statement', big: pct(cur.util ?? 0, 2), unit: 'used now',
       label: `${money(cur.balance, true)} of ${money(cur.limit)}`, progress: goal > 0 ? 1 - Math.min(1, Math.max(0, (cur.util - goal) / 0.3)) : cur.util === 0 ? 1 : 1 - Math.min(1, cur.util / 0.3),
       state: cur.util <= goal + 0.0001 ? 'good' : cur.util <= 0.3 ? 'mid' : 'bad', word: cur.util <= goal + 0.0001 ? 'On goal' : cur.util <= 0.3 ? 'Above goal' : 'High',
       note: cur.util <= goal + 0.0001 ? 'Right where you want it when the statement closes.' : `Pay ${money(Math.max(0, cur.balance - cur.limit * goal), true)} before the statement closes to hit it.`,
@@ -535,10 +537,10 @@ function credit(card, M, b) {
     label: nxt ? `${MONTHS[nxt.month]} · planned in your sheet` : 'Estimated from your last 3 statements',
     tline: `${money(n.purchases)} spent · ${money(n.payments)} paid`, tone: 'flat',
   }) + stats([
-    { l: 'Expected use', v: pct(cur?.limit ? (n.balance || 0) / cur.limit : 0, 2), s: `goal ${pct(goal, 2)}` },
+    { l: 'Expected use', v: pct(cur?.limit ? (n.balance || 0) / cur.limit : 0, 2), s: goal > 0 ? `goal under ${pct(goal, goal < 0.1 ? 2 : 0)}` : 'goal: $0 balance' },
     { l: 'Available', v: money(Math.max(0, (cur?.limit || 0) - (n.balance || 0))), s: 'after it closes' },
     { l: 'Score effect', v: (n.balance || 0) <= (cur?.limit || 0) * 0.1 ? 'Helps' : 'Drags', s: (n.balance || 0) <= (cur?.limit || 0) * 0.1 ? 'under 10% used' : 'over 10% used' },
-    { l: 'Next year', v: money(c.avgPurchases * 12), s: 'of spending at this pace' },
+    { l: 'Next year', v: money((c.avgPurchases || n.purchases || 0) * 12), s: c.avgPurchases ? 'of spending at this pace' : 'if every month looks like this one' },
   ]);
   return [overview, goals, forecast];
 }

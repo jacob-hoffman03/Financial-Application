@@ -20,6 +20,10 @@
  */
 const KEY = 'CHANGE-ME-to-a-long-passphrase';
 
+/* Optional: if this script wasn't opened from the planner's Extensions menu, paste the sheet's ID
+   here (the part of its address between /d/ and /edit). Leave it '' to use the sheet it's in. */
+const SHEET_ID = '';
+
 function doPost(e) {
   var body = {};
   try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) {}
@@ -32,9 +36,9 @@ function doGet() {
 }
 
 function read_(key) {
-  if (!KEY || KEY.indexOf('CHANGE-ME') === 0) return { ok: false, error: 'Set KEY in the Apps Script first, then deploy a new version.' };
+  if (!KEY || KEY === 'CHANGE-ME-to-a-long-passphrase') return { ok: false, error: 'Set KEY in the Apps Script first, then deploy a new version.' };
   if (String(key || '') !== KEY) { Utilities.sleep(700); return { ok: false, error: 'That key doesn’t match the one in the Apps Script.' }; }
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
   var sheets = ss.getSheets()
     .filter(function (s) { return !s.isSheetHidden(); })
     .map(function (s) { return { name: s.getName(), values: s.getDataRange().getDisplayValues() }; });

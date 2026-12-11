@@ -122,3 +122,31 @@ test('private fixture (STACK_FIXTURE)', { skip: !FIX || !existsSync(FIX) }, () =
   assert.ok(M.goals.length >= 4);
   for (const g of M.goals) assert.ok(Number.isFinite(g.progress), g.id);
 });
+
+test('sheet title loses leading stars and spaces', () => {
+  assert.equal(parsePlanner({ title: '★ 026 Planner ', sheets: [] }).title, '026 Planner');
+  assert.equal(parsePlanner({ sheets: [] }).title, 'Planner');
+});
+
+test('a merged Card cell covers the bills under it', () => {
+  const p = parsePlanner({ sheets: [{ name: 'Bills', values: [
+    ['Bills (/m)', 'Fun', 'Phone', '$50.00', '$600.00', 'Blue Card'],
+    ['', '', 'Gym', '$30.00', '$360.00', ''],
+    ['', '', 'Music', '$10.00', '$120.00', ''],
+    ['', 'Total (Fun)', '$90.00/m'],
+    ['Net Bills', '$90.00', '$1,080.00'],
+  ] }] });
+  assert.deepEqual(p.bills.groups[0].items.map(i => i.card), ['Blue Card', 'Blue Card', 'Blue Card']);
+});
+
+test('year-to-date gross includes pay before the first listed check', () => {
+  const raw = demoSheets(TODAY);
+  const M0 = build(parsePlanner(raw, { today: TODAY }), TODAY);
+  const p = parsePlanner(raw, { today: TODAY });
+  const j = p.jobs[0], add = 500;
+  for (const s of j.stubs) if (s.cum) s.cum = { ...s.cum, gross: s.cum.gross + add, tax: s.cum.tax + 50 };
+  const M = build(p, TODAY);
+  close(M.ytd.earlier, add);
+  close(M.ytd.gross, M0.ytd.gross + add);
+  close(M.ytd.tax, M0.ytd.tax + 50);
+});

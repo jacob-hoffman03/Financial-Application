@@ -4,18 +4,18 @@ import { build, CAT, scoreBand } from './model.js';
 import { demoSheets } from './demo.js';
 import { Deck } from './deck.js';
 import { walletCards, face } from './cards.js';
-import { openPanel, closePanel, isOpen } from './panel.js';
+import { openPanel, isOpen } from './panel.js';
 import { spark } from './charts.js';
 import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt } from './format.js';
 import { I } from './icons.js';
 import * as sync from './sync.js';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '' };
 
 const deck = new Deck($('#deck'), {
-  onOpen: (card, el) => openPanel(card, el, state.M),
+  onOpen: (card, el) => openPanel(card, el, state.M, { onClose: applyPending }),
   onChange: (frontIdx, order) => paintDots(frontIdx),
 });
 
@@ -28,13 +28,20 @@ function load(raw, source, syncedAt) {
     toast('That sheet doesn’t look like the planner: no Bills, Statements or Paystubs tabs found.');
     return false;
   }
-  if (isOpen()) closePanel(true);
+  // a sync that lands while a card is open waits until it closes, instead of yanking it shut
+  if (isOpen()) { state.pending = { raw, source, syncedAt }; return true; }
+  state.pending = null;
   state.M = build(p, today);
   state.source = source;
   state.syncedAt = syncedAt;
-  state.title = raw.title || p.title;
+  state.title = p.title;
   render();
   return true;
+}
+
+function applyPending() {
+  const q = state.pending;
+  if (q) { state.pending = null; setTimeout(() => load(q.raw, q.source, q.syncedAt), 60); }
 }
 
 async function refresh({ manual = false } = {}) {
@@ -47,7 +54,7 @@ async function refresh({ manual = false } = {}) {
     const raw = await sync.pull(conf);
     const at = sync.setCache(raw);
     state.error = '';
-    if (load(raw, 'sheet', at) && manual) toast(`Synced with ${raw.title}`);
+    if (load(raw, 'sheet', at) && manual) toast(`Synced with ${state.title}`);
   } catch (e) {
     state.error = e.message;
     if (manual || state.source !== 'sheet') toast(e.message);
@@ -70,7 +77,9 @@ function render() {
 function paintDots(front) {
   const box = $('#dots');
   if (!state.cards.length) return;
-  if (box.children.length !== state.cards.length) {
+  const sig = state.cards.map(c => c.title).join('\n');
+  if (box.dataset.sig !== sig) {
+    box.dataset.sig = sig;
     box.innerHTML = state.cards.map((c, i) => `<button type="button" role="tab" data-ci="${i}" aria-label="${esc(c.title)}"></button>`).join('');
   }
   [...box.children].forEach((b, i) => { b.classList.toggle('on', i === front); b.setAttribute('aria-selected', i === front); });
@@ -90,7 +99,7 @@ function homeHTML(M) {
   if (state.source === 'demo') {
     h += `<button class="connect" type="button" data-settings>
       <span class="cn-ic">${I.sheet}</span>
-      <span class="cn-t"><b>You’re looking at demo data</b><span>Connect your Google Sheet planner to see your own numbers.</span></span>
+      <span class="cn-t">${bannerText()}</span>
       <span class="cn-go">${I.chev}</span></button>`;
   }
   h += `<div class="tiles">`
@@ -117,13 +126,23 @@ function openById(id) {
   const ci = state.cards.findIndex(c => c.id === id);
   if (ci < 0) return;
   const p = deck.order.indexOf(ci);
-  const go = () => openPanel(state.cards[ci], deck.els[ci], state.M);
+  const go = () => openPanel(state.cards[ci], deck.els[ci], state.M, { onClose: applyPending });
   if (p === 0) return go();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   deck.bringToFront(p).then(go);
 }
 
+/* the demo banner says what's going on: not connected, loading for the first time, or failed */
+function bannerText() {
+  const conf = sync.getConf();
+  if (conf && state.busy) return '<b>Loading your sheet…</b><span>Google can take a few seconds. Demo numbers show until then.</span>';
+  if (conf && state.error) return `<b>Couldn’t load your sheet</b><span>${esc(state.error)}</span>`;
+  return '<b>You’re looking at demo data</b><span>Connect your Google Sheet planner to see your own numbers.</span>';
+}
+
 function paintSync() {
+  const cn = document.querySelector('.connect .cn-t');
+  if (cn) cn.innerHTML = bannerText();
   const dot = $('#syncDot'), btn = $('#syncBtn');
   dot.className = 'dot ' + (state.busy ? 'busy' : state.error && state.source !== 'sheet' ? 'err' : state.source === 'sheet' ? (state.error ? 'warn' : 'ok') : 'demo');
   btn.classList.toggle('spin', state.busy);
@@ -171,7 +190,7 @@ function openSettings() {
       sync.setConf({ url, key });
       const at = sync.setCache(raw);
       state.error = '';
-      if (load(raw, 'sheet', at)) { close(); toast(`Connected to ${raw.title}`); }
+      if (load(raw, 'sheet', at)) { close(); toast(`Connected to ${state.title}`); }
     } catch (e) {
       toast(e.message);
     } finally { btn.disabled = false; btn.textContent = sync.getConf() ? 'Save & sync' : 'Connect'; }
