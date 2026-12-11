@@ -54,8 +54,10 @@ export function parsePlanner(input, { today = new Date() } = {}) {
     name: String(s.name || ''),
     rows: (s.values || []).map(compact).filter(r => r.length),
   }));
-  const byName = re => sheets.find(s => re.test(s.name));
-  const byRows = test => sheets.find(s => s.rows.some(test));
+  // "History" tabs (years of past statements and paystubs) are read separately, never as this year's planner
+  const main = sheets.filter(s => !/histor/i.test(s.name));
+  const byName = re => main.find(s => re.test(s.name));
+  const byRows = test => main.find(s => s.rows.some(test));
   const billsS = byName(/bill/i) || byRows(r => /^net bills/i.test(r[0]));
   const stS = byName(/statement/i) || byRows(r => r.some(c => /\S\s+statement$/i.test(c)));
   const payS = byName(/pay ?stub|paycheck|payroll/i) || byRows(r => r.some(c => /^H\s*\(\$/i.test(c)));

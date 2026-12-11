@@ -178,3 +178,14 @@ test('statements keep the sheet’s own Available and Utilization', () => {
   assert.equal(a.available, 906); close(a.util, 0.094);
   assert.equal(b.available, 950); close(b.util, 0.05); assert.ok(b.availNote);
 });
+
+test('History tabs never replace the planner’s own tabs', () => {
+  const raw = demoSheets(TODAY);
+  const base = parsePlanner(raw, { today: TODAY });
+  const withHist = parsePlanner({ ...raw, sheets: [
+    { name: 'History · Card statements', values: [['source_file', 'account_type'], ['x', 'credit_card']] },
+    { name: 'History · Paystubs', values: [['source_file', 'job'], ['x', 'Somewhere']] },
+    ...raw.sheets] }, { today: TODAY });
+  assert.equal(withHist.cards.length, base.cards.length);
+  assert.equal(withHist.jobs.length, base.jobs.length);
+});
