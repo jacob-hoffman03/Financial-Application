@@ -10,6 +10,21 @@ app. It reads your own **Google Sheet** planner, so when you update the sheet, S
 
 **Live:** https://jacob-hoffman03.github.io/Financial-Application/
 
+## The save plan
+
+Home answers one question: how much can you save every month, and how. From your real numbers:
+
+- **Safe to save** = your lowest month of take-home in the last six, minus bills, minus what goes on
+  your credit cards beyond the bills they pay. Budgeting on your lowest month is the usual rule for
+  tips and shift pay; a typical (median) month shows what a normal month adds.
+- **The rule**: move that share of every paycheck the day it lands (shown for your next paydays),
+  then sweep whatever came in above the lowest month at month end.
+- **Where it goes, in order**: an emergency fund of six months of bills and spending (pay that
+  swings needs more cushion), then extra on your highest-rate debt, while keeping cards paid in full.
+- **Biggest lever**: card spending beyond bills, and whether it's rising.
+
+It's checked against what your accounts really kept over the same months.
+
 ## The cards
 
 | Card | Past | Now | Ahead |

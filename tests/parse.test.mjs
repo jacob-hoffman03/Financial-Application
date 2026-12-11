@@ -260,3 +260,14 @@ test('deposits tab: years without a W-2 use what came in from work', () => {
   assert.equal(y24.v, 20000); assert.equal(y24.estimate, false); close(y24.deposited, 1300);
   close(y25.v, 1550); assert.equal(y25.estimate, true); assert.equal(y25.months, 2);
 });
+
+test('save plan: lowest month minus bills and card spending, as a share of each paycheck', () => {
+  const p = parsePlanner(demoSheets(TODAY), { today: TODAY });
+  const M = build(p, TODAY), S = M.save;
+  assert.ok(S, 'demo has enough months');
+  const recent = M.full.slice(-6).map(m => m.total);
+  close(S.low, Math.min(...recent));
+  close(S.safe, S.low - S.bills - S.spend);
+  assert.ok(S.more >= S.safe);
+  if (S.safe > 0) { assert.ok(S.rate > 0 && S.rate <= S.safe / S.low + 1e-9); S.moves.forEach(m => close(m.move, Math.round(m.takeHome * S.rate), 1)); }
+});

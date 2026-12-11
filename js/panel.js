@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=1.4.2';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.4.2';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.4.2';
-import { I } from './icons.js?v=1.4.2';
-import { face } from './cards.js?v=1.4.2';
+import { chart, key, shares, stats, ranged } from './charts.js?v=1.5.0';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.5.0';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.5.0';
+import { I } from './icons.js?v=1.5.0';
+import { face } from './cards.js?v=1.5.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -231,9 +231,54 @@ function buildPages(card, M) {
   return fn(card, M, b).map(h => b.page(h));
 }
 
+/* ---- The save plan (home and Monthly Flow) ---- */
+export function savePlan(M, { home = false } = {}) {
+  const S = M.save;
+  if (!S) return '';
+  const tag = home ? 'button' : 'div', attrs = home ? ' type="button" data-open="flow"' : '';
+  const ok = S.safe > 0;
+  let h = `<div class="block"><h2>Your save plan</h2>
+    <${tag} class="hc${home ? ' hc-btn' : ''}" style="--hc:${CAT.flow}"${attrs}>
+      <span class="hc-eyebrow"><i>${I.flow}</i>Save every month</span>
+      <div class="hc-big"><b>${ok ? money(S.safe) : money(0)}</b><span>${ok ? 'at least' : 'right now'}</span></div>
+      <span class="hc-tline t-${ok ? 'up' : 'down'}">${ok
+        ? `${money(S.more)} in a typical month${S.kept != null ? ` · you really kept ${money(S.kept)} a month lately` : ''}`
+        : `A low month doesn't cover bills and spending: ${money(-S.safe)} short`}</span>
+      <div class="sp-math">
+        <div><span>Lowest month in, last ${S.months} (${esc(S.lowMonth.label)})</span><b>${money(S.low)}</b></div>
+        <div><span>Bills</span><b>−${money(S.bills)}</b></div>
+        <div><span>Card spending beyond bills</span><b>−${money(S.spend)}</b></div>
+        <div class="sp-eq"><span>Safe to save</span><b>${signed(S.safe)}</b></div>
+      </div>
+    </${tag}></div>`;
+  if (S.rate > 0) {
+    const r = Math.round(S.rate * 100) + '%';
+    h += `<div class="block"><h2>The rule</h2>` + rows([
+      { icon: I.pay, color: CAT.flow, t: `Move ${r} of every paycheck`, s: `The day it lands, before you spend${S.cashAvg ? `, and ${r} of cash you deposit` : ''}` },
+      ...S.moves.map(p => ({ icon: I.calendar || I.pay, color: CAT.income, t: `${weekday(p.date)}, ${dateShort(p.date)}`, s: `${p.job}${p.listed ? '' : ' · estimated'} · ${money(p.takeHome)} in`, v: `Move ${money(p.move)}` })),
+      { icon: I.trend, color: CAT.flow, t: `Sweep what's above ${money(S.low)}`, s: 'On the last day of each month, move whatever came in above your lowest month' },
+    ]) + `</div>`;
+  }
+  const next = [];
+  if (S.ef) next.push(S.ef.left > 0
+    ? { icon: I.shield || I.good, color: CAT.cash || CAT.flow, t: `Emergency fund: ${S.ef.months.toFixed(1)} of 6 months`, s: `Six months of bills and spending is ${money(S.ef.target)}${S.ef.monthsToGo ? ` · about ${S.ef.monthsToGo} months at a typical month` : ''}. Tips swing, so 6 beats 3.`, v: money(S.ef.left), vs: 'to go' }
+    : { icon: I.good, color: CAT.flow, t: 'Emergency fund: 6 months covered', s: `${money(S.ef.have)} in checking, savings and your certificate`, v: 'Done' });
+  if (S.loan) next.push({ icon: I.car || I.flag, color: CAT.bills, t: `${S.ef && S.ef.left > 0 ? 'Then: ' : ''}extra on the car loan`, s: `It charges ${pct(S.loan.apr, 2)}${S.certRate ? `; your certificate earns ${pct(S.certRate, 2)}` : ''}.${S.loan.extra100 ? ` $100 more a month saves ${money(S.loan.extra100.saved)} and ends it ${S.loan.extra100.sooner} months sooner.` : ''}`, v: pct(S.loan.apr, 2), vs: 'APR' });
+  const streak = Math.max(0, ...M.cards.map(c => c.streak || 0));
+  if (M.cards.length) next.push({ icon: I.credit || I.good, color: CAT.credit, t: 'Keep paying cards in full', s: `${streak} months in a row. A balance carried costs more interest than any saving earns.`, v: streak ? 'On track' : 'Start' });
+  if (next.length) h += `<div class="block"><h2>Where it goes, in order</h2>${rows(next)}</div>`;
+  if (S.cardAvg != null) {
+    const up = S.spend3 != null && S.spend3 > S.spend + 25;
+    h += `<div class="block"><h2>Biggest lever</h2>` + rows([{ icon: I.card || I.bills, color: CAT.bills, t: 'Card spending beyond bills',
+      s: `${up ? `${money(S.spend3)} a month the last 3 months, up from ${money(S.spend)}. ` : ''}Every $100 less a month is $1,200 more saved a year.`, v: money(S.spend), vs: '/ month' }]) + `</div>`;
+  }
+  return h;
+}
+
 /* ---- Monthly Flow ---- */
 function flow(card, M, b) {
-  const target = M.saveMonthly, O = M.outlook, K = M.kept, T = M.thisMonth;
+  const target = M.save?.safe > 0 ? M.save.safe : M.saveMonthly, O = M.outlook, K = M.kept, T = M.thisMonth;
+  const spendM = M.save?.spend || 0;
   const full = M.months.filter(m => !m.future && !m.partial && m.total > 0);
   const leftOf = m => r2(m.total - M.billsMonthly);
 
@@ -249,7 +294,7 @@ function flow(card, M, b) {
       cat: 'flow', icon: 'flow', eyebrow: `What you kept · ${M.year}`, big: signed(K.actual), unit: 'in your accounts',
       label: `Your plan (take-home minus bills) said ${signed(K.plan)}.`,
       tline: `You kept ${pct(Math.max(0, K.ratio))} of the plan`, tone: K.ratio >= 0.9 ? 'up' : 'down',
-      body: b.slot(pc) + key([['sq2', 'Plan'], ['sq', 'Kept'], ['goal', 'Savings goal']]),
+      body: b.slot(pc) + key([['sq2', 'Plan'], ['sq', 'Kept'], ['goal', M.save ? 'Save plan' : 'Savings goal']]),
     }) + stats([
       { l: 'Best month', v: signed(K.best.change), s: monthYear(K.best.date) },
       { l: 'Toughest month', v: signed(K.worst.change), s: monthYear(K.worst.date) },
@@ -273,35 +318,27 @@ function flow(card, M, b) {
   }
 
   /* now: this month, the plan, the goal */
-  let now = T ? hc({
-    cat: 'flow', icon: 'flow', eyebrow: `${monthName(T.date.getMonth())} so far`, big: signed(T.left), unit: 'expected after bills',
-    label: `${money(T.sofar)} in so far${T.coming > 0 ? `, about ${money(T.coming)} still coming` : ''}, ${money(T.bills)} in bills`,
-    tline: T.left >= target ? 'Covers this month’s savings goal' : `${money(target - T.left)} short of the savings goal`, tone: T.left >= target ? 'up' : 'down',
-  }) : '';
-  now += stats([
-    { l: 'Mid month in', v: money(M.sc.mid), s: M.sc.fromSheet ? 'from your sheet' : 'last 6 months' },
-    { l: 'Bills out', v: money(M.billsMonthly), s: 'every month' },
-  ]) + M.goals.filter(g => g.id === 'save' || g.id.startsWith('sheet-')).map(goalCard).join('')
-    + sec('Low · Mid · High month', rows(['low', 'mid', 'high'].map(k => ({
-      t: k[0].toUpperCase() + k.slice(1), s: `${money(M.sc[k])} take-home`, v: signed(M.left[k]), vs: 'after bills',
-    }))));
+  let now = M.save ? savePlan(M) : hc({
+    cat: 'flow', icon: 'flow', eyebrow: 'Left over', big: signed(M.left.mid), unit: 'a Mid month', label: `${money(M.sc.mid)} in, ${money(M.billsMonthly)} in bills`,
+  });
+  now += M.goals.filter(g => (!M.save && g.id === 'save') || g.id.startsWith('sheet-')).map(goalCard).join('');
 
   /* ahead: month by month, 3 months to a year */
-  const OM = O.months.slice(1), tail = full.slice(-3).map(m => ({ label: m.label, v: leftOf(m) }));
+  const OM = O.months.slice(1), tail = full.slice(-3).map(m => ({ label: m.label, v: leftOf(m) - spendM }));
   const fc = ranged(OM, part => chart({
-    kind: 'range', color: CAT.flow, goal: { v: target }, split: tail.length, label: 'Left over ahead',
-    cols: [...tail, ...part.map(x => ({ label: MONTHS[x.m], v: x.left, lo: x.leftLo, hi: x.leftHi, proj: true, x }))],
-    read: c => (c.proj ? `${monthYear(c.x.date)} · about ${signed(c.v)} (${signed(c.lo)} to ${signed(c.hi)})${c.x.extra.some(Boolean) ? ' · extra payday' : ''}` : `${c.label} · ${signed(c.v)} after bills`),
+    kind: 'range', color: CAT.flow, goal: { v: target }, split: tail.length, label: 'What you can save ahead',
+    cols: [...tail, ...part.map(x => ({ label: MONTHS[x.m], v: x.left - spendM, lo: x.leftLo - spendM, hi: x.leftHi - spendM, proj: true, x }))],
+    read: c => (c.proj ? `${monthYear(c.x.date)} · about ${signed(c.v)} to save (${signed(c.lo)} to ${signed(c.hi)})${c.x.extra.some(Boolean) ? ' · extra payday' : ''}` : `${c.label} · ${signed(c.v)} after bills and spending`),
   }), { opts: NEXT, start: '3M', ahead: true });
-  const n3 = O.ahead.slice(1), tot = sum(n3.map(x => x.left)), y = OM[OM.length - 1];
+  const n3 = O.ahead.slice(1), tot = sum(n3.map(x => x.left - spendM)), y = OM[OM.length - 1], yTot = y ? y.cum - spendM * O.months.length : null;
   let ahead = hc({
-    cat: 'flow', icon: 'trend', eyebrow: `Next ${n3.length} months`, big: signed(tot), unit: 'after bills',
-    label: 'From your pay rhythm and today’s bills',
-    tline: tot >= target * n3.length ? `Covers the ${money(target * n3.length)} goal` : `${money(target * n3.length - tot)} short of the goal`, tone: tot >= target * n3.length ? 'up' : 'down',
-    body: b.slot(fc) + key([['dot', 'Actual'], ['proj', 'Expected'], ['rng', 'Likely range'], ['goal', 'Savings goal']]),
+    cat: 'flow', icon: 'trend', eyebrow: `Next ${n3.length} months`, big: signed(tot), unit: 'to save',
+    label: `Your pay rhythm, minus bills${spendM ? ` and ${money(spendM)} a month of card spending` : ''}`,
+    tline: tot >= target * n3.length ? `Covers ${n3.length} months of the plan (${money(target * n3.length)})` : `${money(target * n3.length - tot)} short of the plan`, tone: tot >= target * n3.length ? 'up' : 'down',
+    body: b.slot(fc) + key([['dot', 'Actual'], ['proj', 'Expected'], ['rng', 'Likely range'], ['goal', 'Save plan']]),
   }) + stats([
-    ...n3.map(x => ({ l: monthYear(x.date), v: signed(x.left), s: `${money(x.income)} in${x.extra.some(Boolean) ? ' · extra payday' : ''}` })),
-    ...(y ? [{ l: `Through ${monthYear(y.date)}`, v: signed(y.cum), s: `${signed(y.cumLo)} to ${signed(y.cumHi)}` }] : []),
+    ...n3.map(x => ({ l: monthYear(x.date), v: signed(x.left - spendM), s: `${money(x.income)} in${x.extra.some(Boolean) ? ' · extra payday' : ''}` })),
+    ...(y ? [{ l: `Through ${monthYear(y.date)}`, v: signed(yTot), s: 'if spending stays where it is' }] : []),
   ]);
   return [past, now, ahead];
 }

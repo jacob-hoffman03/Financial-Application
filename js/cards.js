@@ -1,14 +1,14 @@
 /* The cards in the wallet and what's printed on their faces. */
-import { money, signed, pct, esc, signedInt } from './format.js?v=1.4.2';
-import { spark } from './charts.js?v=1.4.2';
-import { I } from './icons.js?v=1.4.2';
-import { scoreBand } from './model.js?v=1.4.2';
+import { money, signed, pct, esc, signedInt } from './format.js?v=1.5.0';
+import { spark } from './charts.js?v=1.5.0';
+import { I } from './icons.js?v=1.5.0';
+import { scoreBand } from './model.js?v=1.5.0';
 
 const CREDIT_THEMES = ['titanium', 'midnight', 'rose', 'graphite'];
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 export function walletCards(M) {
-  const out = [{ id: 'flow', kind: 'flow', theme: 'obsidian', title: 'Monthly Flow' }];
+  const out = [{ id: 'flow', kind: 'flow', theme: 'obsidian', title: M.save ? 'Save Plan' : 'Monthly Flow' }];
   if (M.jobs.length) out.push({ id: 'income', kind: 'income', theme: 'emerald', title: 'Income' });
   if (M.bills.groups.length) out.push({ id: 'bills', kind: 'bills', theme: 'ember', title: 'Bills' });
   if (M.fico.last) out.push({ id: 'score', kind: 'score', theme: 'aurora', title: 'Credit Score' });
@@ -25,11 +25,15 @@ export function face(card, M) {
   switch (card.kind) {
     case 'flow': {
       const lefts = shown.map(m => (m.total > 0 ? m.total - M.billsMonthly : null));
-      return `<div class="cf">${top('Monthly Flow')}
+      return `<div class="cf">${top(M.save ? 'Save Plan' : 'Monthly Flow')}
         <div class="cf-spark">${spark(lefts, { bars: true, cls: 'cf-sp' })}</div>
-        <div class="cf-mid"><div class="cf-label">Left over each month</div>
+        ${M.save
+          ? `<div class="cf-mid"><div class="cf-label">Save every month</div>
+        <div class="cf-value">${money(Math.max(0, M.save.safe))}</div>
+        <div class="cf-sub"><span>${Math.round(M.save.rate * 100)}% of each paycheck</span><span>up to ${money(M.save.more)}</span></div></div></div>`
+          : `<div class="cf-mid"><div class="cf-label">Left over each month</div>
         <div class="cf-value">${signed(M.left.mid)}</div>
-        <div class="cf-sub"><span>${money(M.sc.mid)} in</span><span>${money(M.billsMonthly)} out</span></div></div></div>`;
+        <div class="cf-sub"><span>${money(M.sc.mid)} in</span><span>${money(M.billsMonthly)} out</span></div></div></div>`}`;
     }
     case 'income': {
       return `<div class="cf">${top('Income ' + M.year)}

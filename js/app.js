@@ -1,17 +1,17 @@
 /* Stack: boot, the home screen, settings. */
-import { parsePlanner } from './parse.js?v=1.4.2';
-import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.4.2';
-import { demoSheets } from './demo.js?v=1.4.2';
-import { Deck } from './deck.js?v=1.4.2';
-import { walletCards, face } from './cards.js?v=1.4.2';
-import { openPanel, isOpen } from './panel.js?v=1.4.2';
-import { spark, chart, key } from './charts.js?v=1.4.2';
-import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.4.2';
-import { I } from './icons.js?v=1.4.2';
-import * as sync from './sync.js?v=1.4.2';
+import { parsePlanner } from './parse.js?v=1.5.0';
+import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.5.0';
+import { demoSheets } from './demo.js?v=1.5.0';
+import { Deck } from './deck.js?v=1.5.0';
+import { walletCards, face } from './cards.js?v=1.5.0';
+import { openPanel, isOpen, savePlan } from './panel.js?v=1.5.0';
+import { spark, chart, key } from './charts.js?v=1.5.0';
+import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.5.0';
+import { I } from './icons.js?v=1.5.0';
+import * as sync from './sync.js?v=1.5.0';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.4.2';
+const VERSION = '1.5.0';
 const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '' };
 
 const deck = new Deck($('#deck'), {
@@ -73,8 +73,6 @@ function render() {
   paintDots(deck.order[0]);
   $('#home').innerHTML = homeHTML(M);
   if (!$('#libWrap').hidden) { closeLibrary(); }
-  const slot = $('#outlookSlot');
-  if (slot) slot.replaceWith(outlookChart(M));
   paintSync();
 }
 
@@ -108,68 +106,18 @@ function homeHTML(M) {
   }
   h += `<div class="tiles">`
     + tile({ cat: 'income', name: 'Take-home', val: money(M.avgMonth), unit: '/mo', line: M.trend != null ? `${M.trend >= 0 ? '▲' : '▼'} ${money(Math.abs(M.trend))} vs before` : 'last 6 months', tone: M.trend >= 0 ? 'up' : 'down', sp: spark(shown.map(m => m.total || null), { bars: true }), open: 'income' })
-    + tile({ cat: 'bills', name: 'Bills', val: money(M.billsMonthly), unit: '/mo', line: M.sc.mid ? `${Math.round((M.billsMonthly / M.sc.mid) * 100)}% of a Mid month` : '', sp: spark(M.bills.groups.filter(g => !g.future).flatMap(g => g.items.map(i => i.amount)).sort((a, b) => b - a), { bars: true }), open: 'bills' })
+    + tile({ cat: 'bills', name: 'Bills', val: money(M.billsMonthly), unit: '/mo', line: M.save ? `${Math.round((M.billsMonthly / M.save.typical) * 100)}% of a typical month` : M.sc.mid ? `${Math.round((M.billsMonthly / M.sc.mid) * 100)}% of a Mid month` : '', sp: spark(M.bills.groups.filter(g => !g.future).flatMap(g => g.items.map(i => i.amount)).sort((a, b) => b - a), { bars: true }), open: 'bills' })
     + (M.accounts
       ? tile({ cat: 'cash', name: 'Cash', val: money(M.accounts.cash), unit: '', line: M.accounts.months != null ? `${M.accounts.months.toFixed(1)} months of bills` : monthYear(M.accounts.asOf), tone: M.accounts.months >= 6 ? 'up' : 'down', sp: spark(M.accounts.series.slice(-12).map(m => m.total)), open: 'accounts' })
+      : M.save ? tile({ cat: 'bills', name: 'Spending', val: money(M.save.spend), unit: '/mo', line: 'on cards, beyond bills', sp: spark((M.spend?.list || []).slice(-12).map(x => x.total), { bars: true }), open: 'bills' })
       : tile({ cat: 'flow', name: 'Left over', val: signed(M.left.mid), unit: '/mo', line: `${signed(M.left.mid * 12)} a year`, tone: M.left.mid >= 0 ? 'up' : 'down', sp: spark(lefts, { bars: true }), open: 'flow' }))
     + (M.fico.last ? tile({ cat: 'score', name: 'Credit score', val: String(M.fico.last.score), unit: scoreBand(M.fico.last.score), line: `${signedInt(M.fico.delta)} last month`, tone: M.fico.delta >= 0 ? 'up' : 'down', sp: spark(M.fico.actual.map(x => x.score)), open: 'score' }) : '')
     + `</div>`;
 
-  // this month: where it stands, where it should land
-  const T = M.thisMonth;
-  if (T) {
-    const p = T.income ? Math.max(0, Math.min(1, T.sofar / T.income)) : 0;
-    h += `<div class="block"><h2>${esc(T.date.toLocaleString('en-US', { month: 'long' }))}</h2>
-      <button class="hc hc-btn" style="--hc:${CAT.flow}" type="button" data-open="flow">
-        <span class="hc-eyebrow"><i>${I.flow}</i>Should end</span>
-        <div class="hc-big"><b>${signed(T.left)}</b><span>after bills</span></div>
-        <div class="tm-bar"><i style="--p:${p.toFixed(3)}"></i></div>
-        <div class="hc-biglbl">${money(T.sofar)} in so far of about ${money(T.income)} · ${money(T.bills)} in bills</div>
-      </button></div>`;
-  }
-  if (M.paydays.length) {
-    h += `<div class="block"><h2>Next paydays</h2><div class="rows">${M.paydays.slice(0, 3).map(p => `
-      <div class="r"><span class="r-ic" style="--hc:${CAT.income}">${I.pay}</span>
-      <span class="r-t"><b>${weekday(p.date)}, ${dateShort(p.date)}</b><span>${esc(p.job)}${p.listed ? '' : ' · estimated'}</span></span>
-      <span class="r-v"><b>${p.listed ? '' : '≈ '}${money(p.amount, p.listed)}</b>${p.tips >= 1 ? `<small>+ ${money(p.tips)} tips</small>` : ''}</span></div>`).join('')}</div></div>`;
-  }
-  const O = M.outlook, next = O ? O.ahead.slice(1) : [];
-  if (next.length && M.jobs.length) {
-    const tot = next.reduce((t, x) => t + x.left, 0), goal = M.saveMonthly * next.length;
-    h += `<div class="block"><h2>Next ${next.length} months</h2>
-      <div class="hc" style="--hc:${CAT.flow}">
-        <span class="hc-eyebrow"><i>${I.trend}</i>After bills, ${next[0].label}–${next[next.length - 1].label}</span>
-        <div class="hc-big"><b>${signed(tot)}</b><span>expected</span></div>
-        <span class="hc-tline t-${tot >= goal ? 'up' : 'down'}">${tot >= goal ? `${signed(tot - goal)} over your ${money(goal)} goal` : `${money(goal - tot)} short of your ${money(goal)} goal`}</span>
-        <div id="outlookSlot"></div>
-        ${key([['sq', 'Left over'], ['proj', 'Expected'], ['goal', 'Savings goal']])}
-      </div></div>`;
-  }
-  if (M.focus?.length) {
-    const SHOW = 3, item = x => `
-      <button class="r r-btn r-focus" type="button" data-open="${x.open}"><span class="r-ic" style="--hc:${CAT[x.cat]}">${I[x.icon] || I.flag}</span>
-      <span class="r-t"><b>${esc(x.title)}</b><span>${esc(x.text)}</span></span>
-      <span class="r-v"><b>${esc(x.target)}</b><small>${esc(x.when)}</small></span></button>`;
-    h += `<div class="block"><h2>Focus on</h2><div class="rows">${M.focus.slice(0, SHOW).map(item).join('')}
-      ${M.focus.length > SHOW ? `<div class="more-box" hidden>${M.focus.slice(SHOW).map(item).join('')}</div><button class="more" type="button" data-more>Show ${M.focus.length - SHOW} more</button>` : ''}</div></div>`;
-  }
+  // the save plan: one number, the rule that gets there, where the money goes
+  h += savePlan(M, { home: true });
   h += `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
   return h;
-}
-
-/* left over after bills: the last few months, then this month and the next few, expected */
-function outlookChart(M) {
-  const past = M.months.filter(m => !m.future && !m.partial && m.total > 0).slice(-(6 - AHEAD));
-  const cols = [
-    ...past.map(m => ({ label: m.label, v: Math.round(m.total - M.billsMonthly), total: m.total })),
-    ...M.outlook.ahead.map(x => ({ label: x.label, v: Math.round(x.left), total: x.income, proj: true, x })),
-  ];
-  return chart({
-    kind: 'bar', cols, color: CAT.flow, goal: { v: M.saveMonthly }, split: past.length, label: 'Left over after bills, next few months',
-    read: c => (c.proj
-      ? `${c.label} · expect ${money(c.total)}${c.x.current ? ` (${money(c.x.sofar)} so far)` : ''} − ${money(M.billsMonthly)} bills → ${signed(c.v)}${c.x.extra.some(Boolean) ? ' · extra payday' : ''}`
-      : `${c.label} · took home ${money(c.total)} → ${signed(c.v)} after bills`),
-  });
 }
 
 function openById(id) { openIndex(state.cards.findIndex(c => c.id === id)); }

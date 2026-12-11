@@ -387,3 +387,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .lib-item:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .card.lib-card{position:absolute;left:0;top:0;bottom:auto;right:auto;width:340px;height:calc(340px / 1.586);--tuck:0px;
   transform:scale(var(--k,.48));transform-origin:0 0;border-radius:calc(13px / var(--k,.48));cursor:pointer;transition:none;pointer-events:none}
+/* save plan: the math behind the number */
+.sp-math{margin-top:12px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px;font-size:14px}
+.sp-math>div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;color:var(--muted);font-weight:600}
+.sp-math b{color:var(--text,#f2f3f5);font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp-math .sp-eq{border-top:1px solid rgba(255,255,255,.12);margin-top:4px;padding-top:9px;color:var(--text,#f2f3f5)}
+.sp-math .sp-eq b{color:var(--hc)}

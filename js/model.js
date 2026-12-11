@@ -1,6 +1,6 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
-import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.4.2';
+import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.5.0';
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {
@@ -169,6 +169,7 @@ export function build(p, today = new Date()) {
   M.thisMonth = buildThisMonth(M);
   if (H.has) H.summaryText = (H.bank.length ? `since ${monthYear(H.bank[0].date)}, ` : '') + [H.cards.length && `${H.cards.length} card statements`, H.bank.length && `${new Set(H.bank.map(r => r.date.getFullYear() * 12 + r.date.getMonth())).size} months of bank statements`, H.stubs.length && `${H.stubs.length} paystubs`].filter(Boolean).join(', ');
   M.lmh = actualLMH(M);
+  M.save = buildSave(M);
   M.goals = buildGoals(M);
   M.focus = buildFocus(M);
   return M;
@@ -251,6 +252,46 @@ function buildAccounts(H, bills) {
     months: bills > 0 ? last.total / bills : null, cert, loan,
   };
 }
+/* The save plan: how much you can save every month, from what really happened.
+   - Income: budget on your lowest month of the last six (the usual rule for tips and shift pay);
+     a typical month (the median) shows what a normal month adds on top.
+   - Spending beyond bills: what went on your credit cards each month (last 6 complete statement
+     months), less the bills your sheet says those cards pay. Debit and cash spending isn't in
+     any statement, so the plan is checked against what your accounts really kept.
+   - The rule: move the same share of every paycheck the day it lands (that share is the lowest
+     month's savings ÷ its income), then sweep what's left above the lowest month at month end. */
+function buildSave(M) {
+  const recent = M.full.slice(-6);
+  if (recent.length < 3) return null;
+  const totals = recent.map(m => m.total), low = Math.min(...totals), typical = median(totals);
+  const lowMonth = recent.find(m => m.total === low);
+  const bills = M.billsMonthly;
+  const items = M.bills.groups.flatMap(g => g.items);
+  const cardBills = r2(sum(items.filter(i => /credit/i.test(i.card || '')).map(i => i.amount)));
+  const sp = M.spend ? M.spend.list.slice(-6) : [];
+  const cardAvg = sp.length >= 3 ? mean(sp.map(x => x.total)) : null;
+  const spend = cardAvg != null ? r2(Math.max(0, cardAvg - cardBills)) : 0;
+  const sp3 = M.spend ? M.spend.list.slice(-3) : [];
+  const spend3 = sp3.length === 3 ? r2(Math.max(0, mean(sp3.map(x => x.total)) - cardBills)) : null;
+  const safe = r2(low - bills - spend), more = r2(typical - bills - spend);
+  const rate = safe > 0 ? Math.floor((safe / low) * 100) / 100 : 0;
+  // what your accounts really kept, same months
+  const K = M.kept, kk = K ? K.months.filter(x => recent.some(m => M.year * 12 + m.m === x.key)) : [];
+  const kept = kk.length >= 3 ? r2(mean(kk.map(x => x.change))) : null;
+  // the next paydays and what to move from each
+  const moves = M.paydays.slice(0, 4).map(p => ({ ...p, move: Math.round((p.takeHome || p.amount || 0) * rate) }));
+  // where the money goes next: an emergency fund sized for swinging pay, then the costliest debt
+  const need = r2(bills + spend), A = M.accounts;
+  const ef = A ? { have: A.cash, need, months: need > 0 ? A.cash / need : null, target: r2(need * 6), left: r2(Math.max(0, need * 6 - A.cash)) } : null;
+  if (ef) ef.monthsToGo = more > 0 ? Math.ceil(ef.left / more) : null;
+  const loan = A?.loan ? { apr: A.loan.apr, balance: A.loan.balance, extra100: A.loan.extra.find(x => x.extra === 100) || null } : null;
+  const certRate = A?.cert?.rate ?? null;
+  return {
+    months: recent.length, low, lowMonth, typical, bills, cardBills, cardAvg: cardAvg != null ? r2(cardAvg) : null, spend, spend3,
+    safe, more, rate, kept, moves, ef, loan, certRate, cashAvg: M.cashAvg,
+  };
+}
+
 /* What you actually kept: each month's change in your accounts, next to what the plan said
    (that month's take-home minus today's bills). Over the months that have both, the share of the
    plan you really kept calibrates the cash forecast. */
