@@ -189,3 +189,50 @@ test('History tabs never replace the planner’s own tabs', () => {
   assert.equal(withHist.cards.length, base.cards.length);
   assert.equal(withHist.jobs.length, base.jobs.length);
 });
+
+test('History sheet: tabs read by header, cash by month, loan payoff, earlier card statements', () => {
+  const raw = demoSheets(TODAY);
+  const hist = [
+    { name: 'History · Bank accounts', values: [
+      ['Month ending', 'Type', 'Account (as printed)', 'Share / last 4', 'Beginning balance', 'Ending balance', 'Change', 'Dividends', 'Fees', 'Notes', 'Source file'],
+      ['2026-09-30', 'Checking', 'Checking', '70', '100.00', '1,000.00', '', '', '', '', ''],
+      ['2026-09-30', 'Savings', 'Savings', '01', '0.00', '500.00', '', '0.10', '', '', ''],
+      ['10/31/2026', 'Checking', 'Checking', '70', '1,000.00', '1,200.00', '', '', '', '', ''],
+      ['10/31/2026', 'Savings', 'Savings', '01', '500.00', '600.00', '', '', '', '', ''],
+      ['', '', '', '', '', '', '', '', '', '', ''],
+    ] },
+    { name: 'History · Loans & certificates', values: [
+      ['Month ending', 'Account (as printed)', 'ID', 'Beginning balance', 'Payments', 'Interest', 'Ending balance', 'APR %', 'Dividends', 'Notes', 'Source file'],
+      ['2026-10-31', 'Car Loan', '01', '10,000.00', '500.00', '50.00', '9,550.00', '6.00', '', 'new loan balance 12000.00', ''],
+      ['2026-10-31', '6-Month Cert', '40', '1,000.00', '', '', '1,003.00', '', '3.00', 'dividend rate 3.600%; matures 02/20/27', ''],
+    ] },
+    { name: 'History · Credit cards', values: [
+      ['Card', 'Statement closes', 'Credit limit', 'Previous balance', 'Purchases', 'Installment plans bought', 'Payments & credits', 'Interest', 'Fees', 'Statement balance', 'Balance incl. installments', 'Utilization'],
+      ['Blue Credit', '2025-06-08', '1,000.00', '0.00', '300.00', '', '0.00', '12.50', '', '312.50', '', ''],
+    ] },
+  ];
+  const p = parsePlanner({ ...raw, sheets: [...raw.sheets, ...hist] }, { today: TODAY });
+  assert.equal(p.history.bank.length, 4);
+  assert.equal(p.history.other[1].matures.getMonth(), 1);
+  close(p.history.other[1].rate, 0.036, 1e-6);
+  const M = build(p, TODAY);
+  const A = M.accounts;
+  close(A.cash, 1200 + 600 + 1003); close(A.checking, 1200); close(A.certBal, 1003);
+  assert.equal(A.series.length, 2); close(A.pace, 2803 - 1500);
+  assert.equal(A.ahead.length, 3);
+  const L = A.loan;
+  close(L.balance, 9550); close(L.original, 12000); close(L.paid, 2450); assert.equal(L.payment, 500);
+  assert.ok(L.payoff.months >= 20 && L.payoff.months <= 21, String(L.payoff.months));
+  assert.ok(L.extra.every(x => x.sooner > 0 && x.saved > 0));
+  assert.ok(M.goals.some(g => g.id === 'emergency' && g.big === '$2,803'));
+  assert.ok(M.focus.some(f => f.open === 'accounts'));
+  const blue = M.cards.find(c => /^blue/i.test(c.name));
+  if (blue) { assert.equal(blue.past.length, 1); close(blue.interestPaid, 12.5); }
+});
+
+test('no history sheet: no Accounts card, emergency goal from left-over pace', () => {
+  const M = build(parsePlanner(demoSheets(TODAY), { today: TODAY }), TODAY);
+  assert.equal(M.accounts, null);
+  assert.equal(M.history.has, false);
+  assert.ok(M.goals.some(g => g.id === 'emergency'));
+});

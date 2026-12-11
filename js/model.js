@@ -1,6 +1,7 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
 import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js';
+const dateShortY = d => `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {
@@ -9,6 +10,7 @@ export const CAT = {
   bills: '#e8912a',
   score: '#e0245e',
   credit: '#8b6cf6',
+  cash: '#22b8cf',
 };
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
@@ -111,7 +113,8 @@ export function build(p, today = new Date()) {
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
 
   const paydays = forecastPaydays(jobs, today);
-  const cards = p.cards.map(c => creditCard(c, AHEAD));
+  const H = p.history || { has: false, cards: [], bank: [], other: [], stubs: [], summary: [] };
+  const cards = p.cards.map(c => creditCard(c, AHEAD, cardPast(c, H)));
   const fico = ficoSeries(p.cards, today);
   const live = cards.filter(c => c.current && !c.current.projected);
   const util = {
@@ -128,7 +131,11 @@ export function build(p, today = new Date()) {
     saveRate: p.bills.saveRate || 0.3,
     saveTarget: p.bills.saveTarget,
     sheetGoals: p.goals || [],
+    history: H,
   };
+  M.accounts = buildAccounts(H, bills);
+  M.yearly = yearlyIncome(H, ytd, year);
+  if (H.has) H.summaryText = (H.bank.length ? `since ${monthYear(H.bank[0].date)}, ` : '') + [H.cards.length && `${H.cards.length} card statements`, H.bank.length && `${new Set(H.bank.map(r => r.date.getFullYear() * 12 + r.date.getMonth())).size} months of bank statements`, H.stubs.length && `${H.stubs.length} paystubs`].filter(Boolean).join(', ');
   M.saveMonthly = M.saveTarget ? M.saveTarget / 12 : sc.mid * M.saveRate;
   M.outlook = buildOutlook(M);
   M.lmh = actualLMH(M);
@@ -143,6 +150,82 @@ function commonYear(jobs) {
   jobs.forEach(j => j.stubs.forEach(s => { const y = s.date.getFullYear(); c[y] = (c[y] || 0) + 1; }));
   const ys = Object.keys(c);
   return ys.length ? +ys.sort((a, b) => c[b] - c[a])[0] : null;
+}
+
+/* ---------- accounts from the history sheet: cash by month, the certificate, the car loan ---------- */
+export function amortize(balance, apr, payment, extra = 0, from = new Date()) {
+  const r = (apr || 0) / 12, pts = [];
+  let b = balance, n = 0, interest = 0;
+  if (!(payment + extra > b * r)) return null; // never pays off
+  while (b > 0.005 && n < 600) {
+    const i = b * r;
+    interest += i;
+    b = Math.max(0, b + i - payment - extra);
+    n++;
+    pts.push({ date: new Date(from.getFullYear(), from.getMonth() + n + 1, 0), balance: r2(b) });
+  }
+  return { months: n, interest: r2(interest), end: pts[pts.length - 1]?.date || from, pts };
+}
+function buildAccounts(H, bills) {
+  if (!H.bank.length && !H.other.length) return null;
+  const by = new Map();
+  const slot = d => {
+    const k = d.getFullYear() * 12 + d.getMonth();
+    if (!by.has(k)) by.set(k, { key: k, date: new Date(d.getFullYear(), d.getMonth() + 1, 0), checking: 0, savings: 0, cert: 0 });
+    return by.get(k);
+  };
+  H.bank.forEach(r => { slot(r.date)[r.type === 'checking' ? 'checking' : 'savings'] += r.end || 0; });
+  H.other.filter(r => r.kind === 'cert').forEach(r => { slot(r.date).cert += r.end || 0; });
+  const series = [...by.values()].sort((a, b) => a.key - b.key).map(m => ({
+    ...m, checking: r2(m.checking), savings: r2(m.savings), cert: r2(m.cert), total: r2(m.checking + m.savings + m.cert),
+    label: `${MONTHS[m.date.getMonth()]} ${String(m.date.getFullYear()).slice(2)}`,
+  }));
+  if (!series.length) return null;
+  const last = series[series.length - 1];
+  const ch = series.slice(1).map((m, i) => m.total - series[i].total);
+  const c12 = ch.slice(-12), c6 = ch.slice(-6);
+  const pace = mean(c12), sd = std(c12);
+  const ahead = Array.from({ length: AHEAD }, (_, i) => {
+    const k = i + 1, d = new Date(last.date.getFullYear(), last.date.getMonth() + k + 1, 0);
+    return { date: d, label: MONTHS[d.getMonth()], total: r2(last.total + pace * k), lo: r2(last.total + pace * k - sd * Math.sqrt(k)), hi: r2(last.total + pace * k + sd * Math.sqrt(k)) };
+  });
+  const yearAgo = series.find(m => m.key === last.key - 12);
+  // the certificate
+  const certs = H.other.filter(r => r.kind === 'cert'), cl = certs[certs.length - 1];
+  const cert = cl && cl.date.getTime() === H.other.filter(r => r.kind === 'cert').reduce((a, r) => (r.date > a ? r.date : a), cl.date).getTime()
+    ? { balance: cl.end, rate: cl.rate, matures: cl.matures, name: cl.name, dividends: r2(sum(certs.filter(r => r.date.getFullYear() === cl.date.getFullYear()).map(r => r.dividends))) } : null;
+  // the car loan
+  let loan = null;
+  const lr = H.other.filter(r => r.kind === 'loan');
+  if (lr.length) {
+    const L = lr[lr.length - 1], pays = lr.map(r => r.payment).filter(Boolean);
+    const payment = pays.length ? median(pays) : null, apr = (L.apr || lr.find(r => r.apr)?.apr || 0) / 100;
+    const original = lr.find(r => r.original)?.original || Math.max(...lr.map(r => r.begin || 0));
+    const base = payment ? amortize(L.end, apr, payment, 0, L.date) : null;
+    const extra = payment ? [50, 100, 200].map(x => {
+      const a = amortize(L.end, apr, payment, x, L.date);
+      return a && base ? { extra: x, months: a.months, sooner: base.months - a.months, saved: r2(base.interest - a.interest), end: a.end } : null;
+    }).filter(Boolean) : [];
+    loan = {
+      name: L.name.replace(/\s*\(.*\)\s*$/, ''), balance: L.end, apr, payment, original, asOf: L.date,
+      paid: r2(original - L.end), interestYear: r2(sum(lr.filter(r => r.date.getFullYear() === L.date.getFullYear()).map(r => r.interest))),
+      history: lr.map(r => ({ date: r.date, balance: r.end })), payoff: base, extra,
+    };
+  }
+  return {
+    series, last, asOf: last.date, cash: last.total, checking: last.checking, savings: last.savings, certBal: last.cert,
+    pace, pace6: mean(c6), sd, ahead, change12: yearAgo ? r2(last.total - yearAgo.total) : null,
+    months: bills > 0 ? last.total / bills : null, cert, loan,
+  };
+}
+/* gross pay by year: W-2 totals from the history summary, plus this year from the paystubs */
+function yearlyIncome(H, ytd, year) {
+  const out = new Map();
+  for (const r of H.summary || []) {
+    if (/w-?2/i.test(r.section) && r.amount) out.set(r.year, { year: r.year, gross: r2((out.get(r.year)?.gross || 0) + r.amount), source: 'W-2', what: r.what });
+  }
+  if (ytd.gross) out.set(year, { year, gross: ytd.gross, source: 'paystubs' });
+  return [...out.values()].sort((a, b) => a.year - b.year);
 }
 
 /* a job's pay rhythm: days between paydays and what one pay period brings home (check + tips kept) */
@@ -255,7 +338,17 @@ function forecastPaydays(jobs, today) {
   return out.sort((a, b) => a.date - b.date);
 }
 
-function creditCard(c, ahead = 3) {
+/* statements from the history sheet for this card, before the planner's own rows begin */
+function cardPast(c, H) {
+  if (!H.cards.length) return [];
+  const word = c.name.toLowerCase().split(/\s+/)[0];
+  const first = c.statements.find(s => s.date)?.date;
+  return H.cards
+    .filter(h => h.card.toLowerCase().split(/\s+/)[0] === word && (!first || h.date < new Date(first.getFullYear(), first.getMonth(), first.getDate() - 5)))
+    .map(h => ({ label: `${MONTHS[h.date.getMonth()]} ${String(h.date.getFullYear()).slice(2)}`, month: h.date.getMonth(), day: h.date.getDate(), date: h.date, limit: h.limit, purchases: h.purchases, payments: h.payments, balance: h.balance, util: h.util, interest: h.interest, history: true }));
+}
+
+function creditCard(c, ahead = 3, past = []) {
   const act = c.statements.filter(s => !s.projected && s.limit != null);
   const current = act[act.length - 1] || c.statements[c.statements.length - 1] || null;
   const next = c.statements.find(s => s.projected) || null;
@@ -277,13 +370,21 @@ function creditCard(c, ahead = 3) {
   if (act.length) {
     const lastS = plan[plan.length - 1] || current;
     const bal = streak >= 2 ? lastS.balance || 0 : mean(recent.map(s => s.balance || 0));
+    const every = [...past, ...act];
     for (let k = 1; plan.length + est.length < ahead; k++) {
       const d = new Date(lastS.date.getFullYear(), lastS.month + k, lastS.day || 28), lim = lastS.limit ?? current.limit;
-      est.push({ label: MONTHS[d.getMonth()], month: d.getMonth(), date: d, limit: lim, purchases: r2(avgPurchases), payments: r2(avgPurchases + (lastS.balance || 0) - bal), balance: r2(bal), util: lim ? bal / lim : 0, projected: true, estimate: true });
+      // the same statement a year earlier is shown for context only: card habits shift (a new card
+      // takes over spending), so the estimate stays on the last three statements
+      const ly = every.find(s => s.date && s.date.getFullYear() === d.getFullYear() - 1 && s.date.getMonth() === d.getMonth());
+      const p = avgPurchases;
+      est.push({ label: MONTHS[d.getMonth()], month: d.getMonth(), date: d, limit: lim, purchases: r2(p), payments: r2(p + (lastS.balance || 0) - bal), balance: r2(bal), util: lim ? bal / lim : 0, projected: true, estimate: true, lastYear: ly ? ly.purchases : null });
     }
   }
+  const allPast = [...past, ...act];
   return {
-    ...c, actual: act, current, next, streak, limitUps, avgPurchases,
+    ...c, actual: act, current, next, streak, limitUps, avgPurchases, past,
+    since: allPast[0]?.date || null, interestPaid: r2(sum(past.map(s => s.interest || 0))),
+    interestByYear: past.reduce((o, s) => { const y = s.date.getFullYear(); o[y] = r2((o[y] || 0) + (s.interest || 0)); return o; }, {}),
     ahead: [...plan, ...est].slice(0, Math.max(ahead, plan.length)),
     isNew: act.length === 0,
   };
@@ -346,8 +447,20 @@ function buildGoals(M) {
       ? `${money(left.mid - target)} a month ahead at your Mid month. Low month: ${signed(left.low - target)}.`
       : `${money(target - left.mid)} a month short at your Mid month.`,
   });
-  const ef = bills * 6, efMonths = left.mid > 0 ? ef / left.mid : Infinity;
-  g.push({
+  const ef = bills * 6, A = M.accounts;
+  if (A) {
+    const need = Math.max(0, ef - A.cash), mo = need > 0 && M.saveMonthly > 0 ? Math.ceil(need / M.saveMonthly) : 0;
+    g.push({
+      id: 'emergency', cat: 'cash', icon: 'shield',
+      name: 'Emergency fund', big: money(A.cash), unit: `of ${money(ef)}`,
+      label: `Cash across checking, savings${A.certBal ? ' and your certificate' : ''} · ${A.months.toFixed(1)} months of bills`,
+      progress: ef ? clamp(A.cash / ef, 0, 1) : 0,
+      state: A.cash >= ef ? 'good' : A.cash >= ef / 2 ? 'mid' : 'bad', word: A.cash >= ef ? 'Covered' : `${Math.round((A.cash / ef) * 100)}%`,
+      note: A.cash >= ef ? `Six months of bills is ${money(ef)}; you’re ${money(A.cash - ef)} past it (statement of ${monthYear(A.asOf)}).` : `${money(need)} to go: about ${mo} months at ${money(M.saveMonthly)} a month.`,
+    });
+  }
+  const efMonths = left.mid > 0 ? ef / left.mid : Infinity;
+  if (!A) g.push({
     id: 'emergency', cat: 'flow', icon: 'shield',
     name: 'Emergency fund', big: money(ef), unit: '6 months of bills',
     label: isFinite(efMonths) ? `Reached in about ${Math.ceil(efMonths)} months` : 'Needs money left over each month',
@@ -371,6 +484,15 @@ function buildGoals(M) {
       note: lv === 'mid' || lv === 'low'
         ? `You'd keep ${signed(w.mid)} a month at Mid.`
         : `At Mid you'd be ${signed(w.mid)} a month${lv === 'high' ? `; a High month leaves ${signed(w.high)}` : ''}. You'd need ${money(-w.mid)} more a month.`,
+    });
+  }
+  if (M.accounts?.loan?.payoff) {
+    const L = M.accounts.loan;
+    g.push({
+      id: 'loan', cat: 'cash', icon: 'flag', name: `Pay off the ${L.name.replace(/\s*loan$/i, '')}`,
+      big: money(L.balance), unit: 'left', label: `Paid ${money(L.paid)} of ${money(L.original)} · ${pct(L.apr, 2)} APR`,
+      progress: L.original ? L.paid / L.original : 0, state: 'info', word: `Done ${monthYear(L.payoff.end)}`,
+      note: L.extra[1] ? `${money(L.extra[1].extra)} more a month pays it off ${L.extra[1].sooner} months sooner and saves ${money(L.extra[1].saved)} in interest.` : '',
     });
   }
   if (M.util.value != null) {
@@ -491,7 +613,27 @@ function buildFocus(M) {
       });
     }
   }
-  // 6. a future plan (e.g. moving) tried against the coming months
+  // 6. cash on hand and the car loan, from the history sheet
+  const A = M.accounts;
+  if (A) {
+    const ef = M.billsMonthly * 6, end = A.ahead[A.ahead.length - 1];
+    F.push({
+      cat: 'cash', icon: 'shield', tone: A.cash >= ef ? 'good' : 'mid',
+      title: A.cash >= ef ? `Cash covers ${A.months.toFixed(1)} months of bills` : `Build cash to ${money(ef)}`, target: money(A.cash), when: `As of ${MONTHS[A.asOf.getMonth()]}`,
+      text: `${A.cert ? `${money(A.cert.balance)} of it is in a certificate${A.cert.matures ? ` until ${dateShortY(A.cert.matures)}` : ''}. ` : ''}At your 12-month pace (${signed(A.pace)} a month) you’d be near ${money(end.total)} by ${end.label}.`,
+      open: 'accounts',
+    });
+    if (A.loan?.payoff) {
+      const L = A.loan, x = L.extra[1];
+      F.push({
+        cat: 'cash', icon: 'flag', tone: 'info',
+        title: `Car loan: done ${monthYear(L.payoff.end)} at ${money(L.payment, true)}`, target: x ? `+${money(x.extra)}/mo` : money(L.balance), when: x ? `${x.sooner} mo sooner` : 'Balance',
+        text: `${money(L.balance)} left at ${pct(L.apr, 2)}, about ${money(L.payoff.interest)} interest to go.${x ? ` Adding ${money(x.extra)} a month saves ${money(x.saved)} and finishes ${monthYear(x.end)}.` : ''}`,
+        open: 'accounts',
+      });
+    }
+  }
+  // 7. a future plan (e.g. moving) tried against the coming months
   if (M.future > 0) {
     const name = M.futureGroups.map(x => x.name).join(' & '), fits = next.filter(x => x.left - M.future >= 0);
     F.push({

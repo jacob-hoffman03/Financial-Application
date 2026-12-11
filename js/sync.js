@@ -9,7 +9,11 @@ const K_CACHE = 'stack.cache.v1';
 export function getConf() {
   try { const c = JSON.parse(localStorage.getItem(K_CONF)); return c && c.url ? c : null; } catch { return null; }
 }
-export function setConf(c) { localStorage.setItem(K_CONF, JSON.stringify({ url: c.url.trim(), key: c.key })); }
+export function setConf(c) {
+  const o = { url: c.url.trim(), key: c.key };
+  if (c.url2) { o.url2 = c.url2.trim(); o.key2 = c.key2 || ''; }
+  localStorage.setItem(K_CONF, JSON.stringify(o));
+}
 export function clearConf() { localStorage.removeItem(K_CONF); localStorage.removeItem(K_CACHE); }
 
 export function getCache() {
@@ -55,4 +59,19 @@ export async function pull(conf, { timeout = 20000 } = {}) {
   if (!data.ok) throw new Error(data.error || 'The sheet refused the request.');
   if (!Array.isArray(data.sheets)) throw new Error('The sheet sent no tabs.');
   return { title: data.title || 'Planner', sheets: data.sheets.map(s => ({ name: String(s.name), values: s.values })) };
+}
+
+/* Both sheets: the planner (required) and the optional history sheet. A history problem never
+   blocks the planner: its tabs are left out and the reason comes back as `historyError`. History
+   tabs are named "History …" so the parser keeps them apart from this year's planner tabs. */
+export async function pullAll(conf) {
+  const hist = conf.url2 ? pull({ url: conf.url2, key: conf.key2 }).then(h => ({ h }), e => ({ e })) : Promise.resolve({});
+  const [raw, hr] = await Promise.all([pull(conf), hist]);
+  if (hr.e) return { ...raw, historyError: hr.e.message };
+  if (hr.h) {
+    if (hr.h.title === raw.title) return { ...raw, historyError: 'The history link returns your planner, not the history sheet. In that script set SHEET_ID to the history sheet’s ID, then deploy a new version.' };
+    const tabs = hr.h.sheets.map(t => ({ ...t, name: /histor/i.test(t.name) ? t.name : 'History · ' + t.name }));
+    return { ...raw, historyTitle: hr.h.title, sheets: [...raw.sheets, ...tabs] };
+  }
+  return raw;
 }

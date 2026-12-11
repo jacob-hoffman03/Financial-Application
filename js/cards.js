@@ -12,6 +12,7 @@ export function walletCards(M) {
   if (M.jobs.length) out.push({ id: 'income', kind: 'income', theme: 'emerald', title: 'Income' });
   if (M.bills.groups.length) out.push({ id: 'bills', kind: 'bills', theme: 'ember', title: 'Bills' });
   if (M.fico.last) out.push({ id: 'score', kind: 'score', theme: 'aurora', title: 'Credit Score' });
+  if (M.accounts) out.push({ id: 'accounts', kind: 'accounts', theme: 'lagoon', title: 'Accounts' });
   M.cards.forEach((c, i) => out.push({ id: 'cc-' + slug(c.name), kind: 'credit', theme: CREDIT_THEMES[i % CREDIT_THEMES.length], title: c.name, card: c }));
   return out;
 }
@@ -51,6 +52,14 @@ export function face(card, M) {
         <div class="cf-mid"><div class="cf-label">${esc(scoreBand(f.last.score))}</div>
         <div class="cf-value">${f.last.score}</div>
         <div class="cf-sub"><span>${signedInt(f.delta)} last month</span><span>Next ${Math.round(f.forecast[0].low)}–${Math.round(f.forecast[0].high)}</span></div></div></div>`;
+    }
+    case 'accounts': {
+      const A = M.accounts;
+      return `<div class="cf">${top('Accounts')}
+        <div class="cf-spark">${spark(A.series.slice(-12).map(m => m.total), { cls: 'cf-sp' })}</div>
+        <div class="cf-mid"><div class="cf-label">Cash on hand · ${esc(A.last.label)}</div>
+        <div class="cf-value">${money(A.cash)}</div>
+        <div class="cf-sub"><span>${A.months != null ? A.months.toFixed(1) + ' mo of bills' : ''}</span>${A.loan ? `<span>Car loan ${money(A.loan.balance)}</span>` : ''}</div></div></div>`;
     }
     case 'credit': {
       const c = card.card, cur = c.current;

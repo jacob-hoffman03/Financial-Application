@@ -68,7 +68,80 @@ export function parsePlanner(input, { today = new Date() } = {}) {
     cards: stS ? parseStatements(stS.rows, today) : [],
     jobs: payS ? parsePaystubs(payS.rows, today) : [],
     goals: goalS ? parseGoals(goalS.rows) : [],
+    history: parseHistory((input?.sheets || []).filter(s => /histor/i.test(String(s.name || '')))),
   };
+}
+
+/* ---------- History: years of past statements and paystubs (a second sheet, tabs named "History …").
+   Each tab is recognised by its header row, and columns are read by header name, so their order
+   doesn't matter. Values are as the sheet shows them ("1,386.16", "2026-06-30" or "6/30/2026"). ---------- */
+export function histDate(v) {
+  const s = String(v ?? '').trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) return new Date(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1] - 1, +m[2]);
+  return null;
+}
+export function parseHistory(sheets) {
+  const out = { cards: [], bank: [], other: [], stubs: [], summary: [] };
+  for (const sh of sheets) {
+    const rows = (sh.values || []).map(r => r.map(c => String(c ?? '').trim()));
+    const hi = rows.findIndex(r => r.filter(Boolean).length >= 3);
+    if (hi < 0) continue;
+    const H = rows[hi].map(h => h.toLowerCase());
+    const has = (...names) => names.every(n => H.includes(n));
+    const ix = n => H.indexOf(n);
+    const recs = rows.slice(hi + 1).filter(r => r.some(Boolean)).map(r => {
+      const o = {};
+      H.forEach((h, i) => { if (h) o[h] = r[i] ?? ''; });
+      return o;
+    });
+    const n = v => num(v);
+    if (has('card', 'statement closes')) {
+      for (const r of recs) {
+        const date = histDate(r['statement closes']);
+        if (!date || !r.card) continue;
+        const limit = n(r['credit limit']), bal = n(r['balance incl. installments']) ?? n(r['statement balance']);
+        out.cards.push({
+          card: r.card, date, limit, prev: n(r['previous balance']),
+          purchases: r2((n(r.purchases) || 0) + (n(r['installment plans bought']) || 0)),
+          payments: n(r['payments & credits']), interest: n(r.interest) || 0, fees: n(r.fees) || 0,
+          balance: bal, util: n(r.utilization) ?? (limit && bal != null ? bal / limit : null), apr: n(r['apr %']),
+        });
+      }
+    } else if (has('month ending', 'type', 'ending balance')) {
+      for (const r of recs) {
+        const date = histDate(r['month ending']);
+        if (!date) continue;
+        out.bank.push({ date, type: r.type.toLowerCase(), name: r['account (as printed)'] || '', id: r['share / last 4'] || '', begin: n(r['beginning balance']), end: n(r['ending balance']), dividends: n(r.dividends) || 0, fees: n(r.fees) || 0 });
+      }
+    } else if (has('month ending', 'ending balance')) {
+      for (const r of recs) {
+        const date = histDate(r['month ending']);
+        if (!date) continue;
+        const name = r['account (as printed)'] || '';
+        const notes = r.notes || '';
+        const mat = notes.match(/matures\s+(\d{1,2}\/\d{1,2}\/\d{2,4})/i), rate = notes.match(/(?:dividend rate|APY earned)\s+([\d.]+)%/i), orig = notes.match(/new loan balance\s+([\d,.]+)/i);
+        out.other.push({
+          date, name, id: r.id || '', kind: /loan/i.test(name) ? 'loan' : /cert|cd\b/i.test(name) ? 'cert' : 'other',
+          begin: n(r['beginning balance']), payment: n(r.payments), interest: n(r.interest) || 0, end: n(r['ending balance']), apr: n(r['apr %']), dividends: n(r.dividends) || 0,
+          matures: mat ? histDate(mat[1]) : null, rate: rate ? +rate[1] / 100 : null, original: orig ? num(orig[1]) : null,
+        });
+      }
+    } else if (has('job', 'pay date')) {
+      for (const r of recs) {
+        const date = histDate(r['pay date']);
+        if (!date || !r.job) continue;
+        out.stubs.push({ job: r.job, date, hours: (n(r['regular hrs']) || 0) + (n(r['ot hrs']) || 0), tips: n(r.tips) || 0, gross: n(r.gross), taxes: n(r['total taxes']), net: n(r['net check']), ytdGross: n(r['ytd gross']) });
+      }
+    } else if (has('section', 'year', 'what', 'amount')) {
+      for (const r of recs) if (r.section && /^\d{4}$/.test(r.year)) out.summary.push({ section: r.section, year: +r.year, what: r.what, amount: n(r.amount), notes: r.notes || '' });
+    }
+  }
+  for (const k of ['cards', 'bank', 'other', 'stubs']) out[k].sort((a, b) => a.date - b.date);
+  out.has = out.cards.length + out.bank.length + out.other.length + out.stubs.length > 0;
+  return out;
 }
 
 /* ---------- Bills: groups of monthly bills, income scenarios, and the year summary ---------- */

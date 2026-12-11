@@ -94,6 +94,7 @@ b{font-weight:700}
 .t-titanium{background:linear-gradient(140deg,#eceef1 0%,#a2a6ad 48%,#dcdfe3 100%);color:#15171b}
 .t-midnight{background:linear-gradient(140deg,#2b4db3 0%,#0b1633 56%,#1f3a80 100%)}
 .t-rose{background:linear-gradient(140deg,#cc8592 0%,#5a2639 56%,#a35a6d 100%)}
+.t-lagoon{background:linear-gradient(140deg,#1c8ea6 0%,#0b2f3d 55%,#176a7d 100%)}
 .t-graphite{background:linear-gradient(140deg,#50555f 0%,#1b1d22 56%,#393d45 100%)}
 
 /* card faces */
@@ -344,3 +345,4 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .hc-ahead{font-size:9.5px;opacity:.8}
 .r-focus .r-v{max-width:34%}
 .r-focus .r-v small{white-space:nowrap}
+.st-sec em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:700;opacity:.7;margin-left:6px}

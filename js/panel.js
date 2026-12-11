@@ -215,7 +215,7 @@ const trendLine = (v, unit = '', fmt = money) => (v == null ? '' : `${v >= 0 ? '
 /* ---------------- pages per card ---------------- */
 function buildPages(card, M) {
   const b = builder();
-  const fn = { flow, income, bills, score, credit }[card.kind];
+  const fn = { flow, income, bills, score, credit, accounts }[card.kind];
   const [o, g, f] = fn(card, M, b);
   return [b.page(o), b.page(g), b.page(f)];
 }
@@ -358,7 +358,19 @@ function income(card, M, b) {
     label: 'What each pay period brings home (the check plus tips you kept), with each month’s lowest and highest',
     body: b.slot(range) + key([['rng', 'Month’s lowest to highest'], ['dot', 'Average pay period']]),
   }) + hc({ cat: 'income', icon: 'bill', eyebrow: 'Where your gross goes', big: money(M.ytd.gross), unit: 'this year', body: gross })
-    + sec('Jobs', jobs);
+    + sec('Jobs', jobs)
+    + (M.yearly.length > 1 ? hc({
+      cat: 'income', icon: 'trend', eyebrow: 'Year by year', big: money(M.yearly[M.yearly.length - 1].gross), unit: `gross in ${M.yearly[M.yearly.length - 1].year}`,
+      label: M.yearly.map(y => `${y.year}: ${y.source === 'W-2' ? (y.what || 'W-2') : 'paystubs, all jobs'}`).join(' · '),
+      body: b.slot(chart({
+        kind: 'bar', color: CAT.income, label: 'Gross pay by year',
+        cols: Array.from({ length: M.yearly[M.yearly.length - 1].year - M.yearly[0].year + 1 }, (_, i) => {
+          const yr = M.yearly[0].year + i, y = M.yearly.find(x => x.year === yr);
+          return { label: String(yr), v: y ? y.gross : null, y, yr };
+        }),
+        read: c => (c.y ? `${c.yr} · ${money(c.y.gross, true)} gross (${c.y.source === 'W-2' ? c.y.what || 'W-2' : 'this year’s paystubs, all jobs'})` : `${c.yr} · no W-2 in your Drive`),
+      })),
+    }) : '');
 
   /* goals: the Mid month you plan around, overall and per job */
   const last3 = M.full.slice(-3);
@@ -510,10 +522,81 @@ function score(card, M, b) {
   return [overview, goals, forecast];
 }
 
+/* ---- Accounts: cash in checking, savings and certificates, and the car loan (from the history sheet) ---- */
+function accounts(card, M, b) {
+  const A = M.accounts, L = A.loan, last = A.last, ef = M.billsMonthly * 6;
+  const recent = A.series.slice(-24);
+  const stack = chart({
+    kind: 'stack', color: CAT.cash, label: 'Cash by month', goal: ef ? { v: ef } : null,
+    cols: recent.map(m => ({ label: m.label, a: Math.max(0, m.savings + m.cert), b: Math.max(0, m.checking), m })),
+    read: c => `${monthYear(c.m.date)} · ${money(c.m.total)}: checking ${money(c.m.checking)}, savings ${money(c.m.savings)}${c.m.cert ? `, certificate ${money(c.m.cert)}` : ''}`,
+  });
+  const all = chart({
+    kind: 'line', color: CAT.cash, zero: true, label: 'Cash since the first statement',
+    // a few dollars overdrawn doesn't need a −$5k axis; the readout still shows the real number
+    cols: A.series.map(m => ({ label: m.label, v: Math.max(0, m.total), m })),
+    read: c => `${monthYear(c.m.date)} · ${money(c.m.total)}`,
+  });
+  let overview = hc({
+    cat: 'cash', icon: 'save', eyebrow: 'Cash on hand', big: money(A.cash), unit: `${monthName(last.date.getMonth())} ${last.date.getDate()}`,
+    label: `Checking, savings${A.certBal ? ' and your certificate' : ''}, from your last statement. ${A.months != null ? `${A.months.toFixed(1)} months of bills.` : ''}`,
+    tline: A.change12 != null ? `${trendLine(A.change12)} over 12 months` : '', tone: (A.change12 || 0) >= 0 ? 'up' : 'down',
+    body: b.slot(stack) + key([['sq', 'Savings & certificate'], ['sq2', 'Checking'], ['goal', '6 months of bills']]),
+  }) + stats([
+    { l: 'Checking', v: money(A.checking), s: last.label },
+    { l: 'Savings', v: money(A.savings), s: last.label },
+    { l: 'Certificate', v: A.cert ? money(A.cert.balance) : '–', s: A.cert ? `${A.cert.rate ? pct(A.cert.rate, 2) + ' · ' : ''}until ${A.cert.matures ? dateShort(A.cert.matures) + ' ' + A.cert.matures.getFullYear() : '–'}` : 'none open' },
+    { l: '12-month pace', v: signed(A.pace), s: 'a month, on average' },
+  ]) + hc({ cat: 'cash', icon: 'trend', eyebrow: `Since ${monthYear(A.series[0].date)}`, big: money(Math.max(...A.series.map(m => m.total))), unit: 'highest', body: b.slot(all) });
+  if (L) {
+    const lc = chart({
+      kind: 'line', color: CAT.cash, label: 'Car loan balance',
+      cols: L.history.map(h => ({ label: MONTHS[h.date.getMonth()], v: h.balance, d: h.date })),
+      read: c => `${monthYear(c.d)} · ${money(c.v, true)} left`,
+    });
+    overview += hc({
+      cat: 'cash', icon: 'flag', eyebrow: L.name, big: money(L.balance, true), unit: 'left',
+      label: `${pct(L.apr, 2)} APR · ${money(L.payment, true)} a month · ${money(L.paid)} paid of ${money(L.original)}`,
+      tline: `${money(L.interestYear)} interest in ${L.asOf.getFullYear()}`, tone: 'flat', body: b.slot(lc),
+    });
+  }
+  const goals = M.goals.filter(g => g.id === 'emergency' || g.id === 'loan').map(goalCard).join('')
+    + (A.cert ? note(`Your certificate (${money(A.cert.balance)}) is locked until ${A.cert.matures ? dateShort(A.cert.matures) + ', ' + A.cert.matures.getFullYear() : 'it matures'}${A.cert.rate ? ` at ${pct(A.cert.rate, 2)}` : ''}. It counts toward the cushion, but it isn’t spendable until then.`) : '');
+
+  const pastC = A.series.slice(-6).map(m => ({ label: MONTHS[m.date.getMonth()], v: m.total, d: m.date }));
+  const fc = chart({
+    kind: 'range', color: CAT.cash, label: 'Cash forecast', split: pastC.length, goal: ef ? { v: ef } : null,
+    cols: [...pastC, ...A.ahead.map(x => ({ label: x.label, v: x.total, lo: Math.max(0, x.lo), hi: x.hi, proj: true, d: x.date }))],
+    read: c => (c.proj ? `${monthYear(c.d)} · about ${money(c.v)} (${money(c.lo)} – ${money(c.hi)})` : `${monthYear(c.d)} · ${money(c.v)}`),
+  });
+  const end = A.ahead[A.ahead.length - 1];
+  let forecast = hc({
+    cat: 'cash', icon: 'trend', eyebrow: `Next ${A.ahead.length} months`, big: money(end.total), unit: `by ${end.label}`,
+    label: `At your 12-month pace of ${signed(A.pace)} a month. Months swing a lot (transfers, big buys), so the range is wide.`,
+    tline: `Last 6 months: ${signed(A.pace6)} a month`, tone: A.pace6 >= 0 ? 'up' : 'down',
+    body: b.slot(fc) + key([['dot', 'Actual'], ['proj', 'Expected'], ['rng', 'Likely range'], ['goal', '6 months of bills']]),
+  });
+  if (L?.payoff) {
+    const pts = L.payoff.pts.filter((p, i, a) => p.date.getMonth() === 11 || i === a.length - 1);
+    const pc = chart({
+      kind: 'line', color: CAT.cash, zero: true, label: 'Car loan payoff',
+      cols: [{ label: `’${String(L.asOf.getFullYear()).slice(2)}`, v: L.balance, d: L.asOf }, ...pts.map(p => ({ label: `’${String(p.date.getFullYear()).slice(2)}`, v: p.balance, proj: true, d: p.date }))],
+      read: c => `${monthYear(c.d)} · ${money(c.v)} left${c.proj ? ' (at the regular payment)' : ''}`,
+    });
+    forecast += hc({
+      cat: 'cash', icon: 'flag', eyebrow: 'Car loan payoff', big: monthYear(L.payoff.end), unit: `${L.payoff.months} payments`,
+      label: `About ${money(L.payoff.interest)} more interest at ${money(L.payment, true)} a month`, body: b.slot(pc) + key([['dot', 'Now'], ['proj', 'Expected']]),
+    }) + sec('Pay a little extra', rows(L.extra.map(x => ({
+      icon: I.flag, color: CAT.cash, t: `+${money(x.extra)} a month`, s: `Done ${monthYear(x.end)}`, v: `${x.sooner} mo sooner`, vs: `saves ${money(x.saved)}`,
+    }))), 'Estimated with a fixed monthly rate; your lender’s daily interest can shift it a little');
+  }
+  return [overview, goals, forecast];
+}
+
 /* ---- a credit card ---- */
 function credit(card, M, b) {
   const c = card.card, cur = c.current, goal = c.goalUtil ?? 0.1;
-  const all = [...c.actual, ...c.ahead];
+  const all = [...c.past.slice(-Math.max(0, 15 - c.actual.length)), ...c.actual, ...c.ahead];
   let overview;
   if (c.isNew) {
     overview = hc({
@@ -522,13 +605,13 @@ function credit(card, M, b) {
     }) + note('Charts fill in after the first statement lands in your sheet.');
   } else {
     const bars = chart({
-      kind: 'bar', color: CAT.credit, label: 'Purchases by statement', split: c.actual.length,
-      cols: all.map(s => ({ label: MONTHS[s.month], v: s.purchases, s, proj: s.projected })),
-      read: k => `${k.s.label}${k.s.estimate ? ' (estimate)' : k.proj ? ' (planned)' : ''} · bought ${money(k.s.purchases, true)}, paid ${money(k.s.payments, true)}, balance ${money(k.s.balance, true)}`,
+      kind: 'bar', color: CAT.credit, label: 'Purchases by statement', split: all.length - c.ahead.length,
+      cols: all.map(s => ({ label: s.history ? s.label : MONTHS[s.month], v: s.purchases, s, proj: s.projected })),
+      read: k => `${k.s.label}${k.s.estimate ? ` (estimate${k.s.lastYear != null ? `; a year earlier ${money(k.s.lastYear)}` : ''})` : k.proj ? ' (planned)' : ''} · bought ${money(k.s.purchases, true)}, paid ${money(k.s.payments, true)}, balance ${money(k.s.balance, true)}`,
     });
     const utilC = chart({
-      kind: 'line', color: CAT.credit, band: [0, goal || 0.001], zero: true, fmt: v => pct(v, v && v < 0.1 ? 1 : 0), label: 'Utilization', split: c.actual.length,
-      cols: all.map(s => ({ label: MONTHS[s.month], v: s.util, s, proj: s.projected })),
+      kind: 'line', color: CAT.credit, band: [0, goal || 0.001], zero: true, fmt: v => pct(v, v && v < 0.1 ? 1 : 0), label: 'Utilization', split: all.length - c.ahead.length,
+      cols: all.map(s => ({ label: s.history ? s.label : MONTHS[s.month], v: s.util, s, proj: s.projected })),
       read: k => `${k.s.label}${k.s.estimate ? ' (estimate)' : k.proj ? ' (planned)' : ''} · ${pct(k.v, 2)} used (${money(k.s.balance, true)} of ${money(k.s.limit)})`,
     });
     const tone = cur.util <= Math.max(goal, 0.0001) + 0.0001 ? 'up' : cur.util <= 0.3 ? 'flat' : 'down';
@@ -541,6 +624,10 @@ function credit(card, M, b) {
       { l: 'Available', v: money(cur.available), s: cur.availNote ? 'worked out: check your sheet' : 'after the statement' },
       { l: 'Paid in full', v: `${c.streak}<em> mo</em>`, s: 'in a row' },
       { l: 'Spending', v: money(c.avgPurchases), s: 'a month, last 3' },
+      ...(c.past.length ? [
+        { l: 'Since', v: monthYear(c.since), s: `${c.past.length + c.actual.length} statements` },
+        { l: 'Interest paid', v: money(c.interestPaid, true), s: Object.entries(c.interestByYear).filter(([, v]) => v > 0).map(([y, v]) => `${y}: ${money(v, true)}`).join(' · ') || 'none, ever' },
+      ] : []),
     ]) + hc({
       cat: 'credit', icon: 'score', eyebrow: 'Utilization', big: pct(cur.util, 2), unit: 'used',
       label: goal > 0 ? `Goal: under ${pct(goal, goal < 0.1 ? 2 : 0)} (from your sheet)` : 'Goal: pay it to $0 each statement',

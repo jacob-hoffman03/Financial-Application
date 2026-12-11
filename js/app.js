@@ -11,8 +11,8 @@ import { I } from './icons.js';
 import * as sync from './sync.js';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.2.0';
-const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '' };
+const VERSION = '1.3.0';
+const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '' };
 
 const deck = new Deck($('#deck'), {
   onOpen: (card, el) => openPanel(card, el, state.M, { onClose: applyPending }),
@@ -51,10 +51,11 @@ async function refresh({ manual = false } = {}) {
   state.busy = true;
   paintSync();
   try {
-    const raw = await sync.pull(conf);
+    const raw = await sync.pullAll(conf);
     const at = sync.setCache(raw);
     state.error = '';
-    if (load(raw, 'sheet', at) && manual) toast(`Synced with ${state.title}`);
+    state.histError = raw.historyError || '';
+    if (load(raw, 'sheet', at) && manual) toast(raw.historyError ? `Synced the planner. History: ${raw.historyError}` : `Synced with ${state.title}${raw.historyTitle ? ' and your history' : ''}`);
   } catch (e) {
     state.error = e.message;
     if (manual || state.source !== 'sheet') toast(e.message);
@@ -199,6 +200,11 @@ function openSettings() {
       ${state.error ? `<p class="st-err">${I.bad}<span>${esc(state.error)}</span></p>` : ''}
       <label class="field"><span>Web app URL</span><input id="fUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conf?.url || '')}"></label>
       <label class="field"><span>Key</span><input id="fKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The KEY you set in the script" value="${esc(conf?.key || '')}"></label>
+      <div class="st-sec">History sheet <em>optional</em></div>
+      <p class="st-fine">Past statements and paystubs (a second sheet with “History” tabs and its own bridge script). Stack uses them for longer trends, your accounts and the car loan. Use the same bridge script, with <code>SHEET_ID</code> set to that sheet’s ID.</p>
+      ${state.histError ? `<p class="st-err">${I.bad}<span>${esc(state.histError)}</span></p>` : state.M?.history?.has ? `<p class="st-status">${I.good}<span>History: ${esc(state.M.history.summaryText)}</span></p>` : ''}
+      <label class="field"><span>History web app URL</span><input id="fUrl2" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conf?.url2 || '')}"></label>
+      <label class="field"><span>History key</span><input id="fKey2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The KEY in the history sheet’s script" value="${esc(conf?.key2 || '')}"></label>
       <button class="btn" id="fGo" type="button">${conf ? 'Save & sync' : 'Connect'}</button>
       ${conf ? `<button class="btn ghost" id="fOff" type="button">Disconnect & show demo</button>` : ''}
       <div class="st-sec">How to connect</div>
@@ -216,17 +222,21 @@ function openSettings() {
   wrap.querySelectorAll('[data-dismiss]').forEach(b => (b.onclick = close));
   $('#fGo').onclick = async () => {
     const url = $('#fUrl').value.trim(), key = $('#fKey').value;
+    const url2 = $('#fUrl2').value.trim(), key2 = $('#fKey2').value;
     const bad = sync.checkUrl(url);
     if (bad) return toast(bad);
     if (!key) return toast('Enter the KEY you set in the Apps Script.');
+    if (url2 && sync.checkUrl(url2)) return toast('History: ' + sync.checkUrl(url2));
+    if (url2 && !key2) return toast('Enter the key for the history sheet too.');
     const btn = $('#fGo');
     btn.disabled = true; btn.textContent = 'Connecting…';
     try {
-      const raw = await sync.pull({ url, key });
-      sync.setConf({ url, key });
+      const raw = await sync.pullAll({ url, key, url2, key2 });
+      sync.setConf({ url, key, url2, key2 });
       const at = sync.setCache(raw);
       state.error = '';
-      if (load(raw, 'sheet', at)) { close(); toast(`Connected to ${state.title}`); }
+      state.histError = raw.historyError || '';
+      if (load(raw, 'sheet', at)) { close(); toast(raw.historyError ? `Connected to the planner. History: ${raw.historyError}` : `Connected to ${state.title}${raw.historyTitle ? ' and your history' : ''}`); }
     } catch (e) {
       toast(e.message);
     } finally { btn.disabled = false; btn.textContent = sync.getConf() ? 'Save & sync' : 'Connect'; }
@@ -270,6 +280,7 @@ if (localStorage.getItem('stack.hinted')) hint.remove();
 else $('#deck').addEventListener('pointerdown', () => { localStorage.setItem('stack.hinted', '1'); hint.classList.add('gone'); }, { once: true });
 
 const conf = sync.getConf(), cache = sync.getCache();
+if (cache) state.histError = cache.raw.historyError || '';
 if (conf && cache && load(cache.raw, 'sheet', cache.at)) refresh();
 else { load(demoSheets(new Date()), 'demo', null); if (conf) refresh(); }
 
