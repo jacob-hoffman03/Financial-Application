@@ -55,7 +55,9 @@ Stack finds tabs by name and reads the rows the way your planner lays them out:
 - **Statements**: one block per card titled `Name Statement`, with `(G/0.35%)` for the utilization
   goal, then a row per statement: date, limit, purchases, payments, balance, available, %, FICO.
 - **Paystubs**: one block per job, `Name (Role) Jan-Dec 2026`, with `H ($17/hr)` and
-  `OT ($25.50/hr)` rates, then a row per paycheck.
+  `OT ($25.50/hr)` rates, then a row per paycheck. Take-home is the check plus the tips paid out:
+  the gross-tips column when a job has one (a server's card tips), else the tips cell after the
+  check. A `3x $236.30` cell beside a gross-tips column is read as a per-shift figure.
 - **Goals** *(optional)*: `Goal | Target | Saved | Date` rows become extra goal cards.
 
 An optional second sheet, the **history sheet**, adds years of past statements: tabs named

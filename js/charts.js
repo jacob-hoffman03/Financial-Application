@@ -6,7 +6,7 @@
    - "range" columns: a soft capsule from low to high with a solid dot at the average
    - bars with rounded tops, a shaded band for "your usual" or a goal zone, plain lines with dots
    - projected columns are drawn hollow so the future never looks like the past */
-import { esc, short } from './format.js?v=1.4.0';
+import { esc, short } from './format.js?v=1.4.1';
 
 const W = 320;
 const f = v => (Math.round(v * 10) / 10).toString();

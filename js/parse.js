@@ -311,7 +311,7 @@ export function parsePaystubs(rows, today = new Date()) {
 }
 
 /* A paycheck row, after its date:
-     hours, $pay, [OT hours, $OT pay], $GROSS, [$gross tips], $check, tips kept ($ or "3x $236.30"),
+     hours, $pay, [OT hours, $OT pay], $GROSS, [$gross tips], $check, tips ($ or "3x $236.30"),
      [$cumulative gross, net, tax], $fed, $soc sec, $medicare, $state, $SDI, $total tax, [month label]
    The gross is the first dollar amount that follows another dollar amount; every $ cell before it
    that follows an hours count is pay. */
@@ -352,6 +352,10 @@ function readStub(cells, year, dateCell, today) {
   if (mid.length >= 3) { grossTips = num(mid[0]); check = num(mid[1]); kept = tipValue(mid[2]); }
   else if (mid.length === 2) { check = num(mid[0]); kept = tipValue(mid[1]); }
   else if (mid.length === 1) check = num(mid[0]);
+  // Tips are paid on top of the check. When the stub has its own gross-tips column, that is what
+  // was paid out (taxes on them come out of the check), and the cell after the check is a
+  // per-shift figure ("3x $236.30" = three shifts a week), not the period's tips.
+  if (grossTips != null) kept = grossTips;
 
   const pay = r2(sum(pays));
   return {

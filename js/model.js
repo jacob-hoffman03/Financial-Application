@@ -1,6 +1,6 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
-import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.4.0';
+import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.4.1';
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {
@@ -40,11 +40,23 @@ export function build(p, today = new Date()) {
   }));
   const year = commonYear(jobs) ?? today.getFullYear();
   const thisMonth = today.getFullYear() === year ? today.getMonth() : today.getFullYear() > year ? 12 : -1;
+  // A job's running total can start above its first listed paycheck (pay from before the rows
+  // begin, like a Jan 2 check). That is this year's money too: it lands in the first listed month.
+  for (const j of jobs) {
+    j.earlier = null;
+    const a = j.actual.filter(s => s.date.getFullYear() === year), last = [...a].reverse().find(s => s.cum);
+    if (!last) continue;
+    const extra = last.cum.gross - sum(a.map(s => s.gross));
+    if (extra > 1) {
+      const tx = (last.cum.tax || 0) - sum(a.map(s => s.tax)), t = tx > 0 && tx < extra ? tx : 0;
+      j.earlier = { gross: r2(extra), tax: r2(t), takeHome: r2(extra - t), m: a[0].date.getMonth() };
+    }
+  }
 
   /* ---- income by month (pay date), per job ---- */
   const months = MONTHS.map((label, m) => {
     const stubs = jobs.map(j => j.actual.filter(s => s.date.getFullYear() === year && s.date.getMonth() === m));
-    const byJob = stubs.map(ss => r2(sum(ss.map(s => s.takeHome))));
+    const byJob = stubs.map((ss, ji) => r2(sum(ss.map(s => s.takeHome)) + (jobs[ji].earlier?.m === m ? jobs[ji].earlier.takeHome : 0)));
     const all = stubs.flat();
     return {
       m, label, byJob, total: r2(sum(byJob)),
@@ -92,22 +104,12 @@ export function build(p, today = new Date()) {
     hours: r2(sum(allActual.map(s => (s.hours || 0) + (s.otHours || 0)))),
     checks: allActual.length,
   };
-  ytd.other = r2(Math.max(0, ytd.gross - ytd.tax - ytd.takeHome));
-  // The sheet's running total can start above the first listed paycheck (pay from before the
-  // rows begin). Count that too, so the year's gross matches the sheet.
-  ytd.earlier = 0; ytd.earlierTax = 0;
-  for (const j of jobs) {
-    const a = j.actual.filter(s => s.date.getFullYear() === year), last = [...a].reverse().find(s => s.cum);
-    if (!last) continue;
-    const extra = last.cum.gross - sum(a.map(s => s.gross));
-    if (extra > 1) {
-      ytd.earlier += extra;
-      const tx = (last.cum.tax || 0) - sum(a.map(s => s.tax));
-      if (tx > 0 && tx < extra) ytd.earlierTax += tx;
-    }
-  }
-  ytd.earlier = r2(ytd.earlier); ytd.earlierTax = r2(ytd.earlierTax);
+  // pay from before the first listed row (see above): count it, so the year matches the sheet
+  ytd.earlier = r2(sum(jobs.map(j => j.earlier?.gross || 0)));
+  ytd.earlierTax = r2(sum(jobs.map(j => j.earlier?.tax || 0)));
   ytd.gross = r2(ytd.gross + ytd.earlier); ytd.tax = r2(ytd.tax + ytd.earlierTax);
+  ytd.takeHome = r2(ytd.takeHome + ytd.earlier - ytd.earlierTax);
+  ytd.other = r2(Math.max(0, ytd.gross - ytd.tax - ytd.takeHome));
   const taxes = { fed: 0, ss: 0, med: 0, state: 0, sdi: 0 };
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
 
@@ -278,10 +280,15 @@ function cashAhead(M) {
 }
 /* what went on your cards each month (statement purchases, every card, every year you have) */
 function buildSpend(cards) {
-  const by = new Map();
+  const by = new Map(), mk = d => d.getFullYear() * 12 + d.getMonth();
+  // Count a month only once every card still in use has closed its statement for it: a card that
+  // closes on the 8th shouldn't make December look cheap before the month-end card has closed.
+  const lasts = cards.map(c => c.all.filter(s => s.date && s.purchases != null)).filter(a => a.length).map(a => mk(a[a.length - 1].date));
+  const through = lasts.length ? Math.min(...lasts.filter(k => k >= Math.max(...lasts) - 2)) : Infinity;
   for (const c of cards) for (const s of c.all) {
     if (!s.date || s.purchases == null) continue;
-    const key = s.date.getFullYear() * 12 + s.date.getMonth();
+    const key = mk(s.date);
+    if (key > through) continue;
     const e = by.get(key) || { key, date: new Date(s.date.getFullYear(), s.date.getMonth() + 1, 0), total: 0, by: {} };
     e.total = r2(e.total + s.purchases);
     e.by[c.name] = r2((e.by[c.name] || 0) + s.purchases);
@@ -470,6 +477,9 @@ function creditCard(c, ahead = 3, past = []) {
     if (full) streak++;
     else break;
   }
+  // every cycle that shows whether the statement before it was paid off (the latest isn't due yet)
+  let paidOff = 0;
+  for (let i = 1; i < all.length; i++) if (!(all[i].interest > 0) && (all[i].payments || 0) >= (all[i - 1].balance || 0) - 0.5) paidOff++;
   const limitUps = [];
   for (let i = 1; i < c.statements.length; i++) {
     if ((c.statements[i].limit || 0) > (c.statements[i - 1].limit || 0)) limitUps.push(c.statements[i]);
@@ -494,7 +504,7 @@ function creditCard(c, ahead = 3, past = []) {
   }
   const l12 = all.slice(-12);
   return {
-    ...c, actual: act, current, next, streak, limitUps, avgPurchases, past, all,
+    ...c, actual: act, current, next, streak, paidOff, limitUps, avgPurchases, past, all,
     avg12: l12.length ? mean(l12.map(s => s.purchases || 0)) : 0,
     maxStatement: all.length ? all.reduce((a, s) => ((s.purchases || 0) > (a.purchases || 0) ? s : a)) : null,
     since: all[0]?.date || null, interestPaid: r2(sum(past.map(s => s.interest || 0))),
@@ -588,6 +598,9 @@ function buildGoals(M) {
     const name = M.futureGroups.map(x => x.name).join(' & ');
     const w = M.withFuture;
     const lv = w.low >= 0 ? 'low' : w.mid >= 0 ? 'mid' : w.high >= 0 ? 'high' : null;
+    // the sheet's Mid is a plan; also say what your recent paychecks would leave
+    const n6 = Math.min(6, M.full.length), real = n6 >= 3 ? M.avgMonth - bills - future : null;
+    const lately = real != null ? ` Your last ${n6} months (${money(M.avgMonth)} a month) would leave ${signed(real)}.` : '';
     g.push({
       id: 'move', cat: 'bills', icon: 'home',
       name: `${name} plan`, big: money(bills + future), unit: 'bills / month',
@@ -596,8 +609,8 @@ function buildGoals(M) {
       state: lv === 'low' || lv === 'mid' ? 'good' : lv === 'high' ? 'mid' : 'bad',
       word: lv === 'low' ? 'Fits any month' : lv === 'mid' ? 'Fits a Mid month' : lv === 'high' ? 'High months only' : 'Not yet',
       note: lv === 'mid' || lv === 'low'
-        ? `You'd keep ${signed(w.mid)} a month at Mid.`
-        : `At Mid you'd be ${signed(w.mid)} a month${lv === 'high' ? `; a High month leaves ${signed(w.high)}` : ''}. You'd need ${money(-w.mid)} more a month.`,
+        ? `You'd keep ${signed(w.mid)} a month at Mid.${lately}`
+        : `At your sheet's Mid you'd be ${signed(w.mid)} a month${lv === 'high' ? `; a High month leaves ${signed(w.high)}` : ''}.${lately}`,
     });
   }
   if (M.accounts?.loan?.payoff) {

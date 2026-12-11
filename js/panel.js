@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=1.4.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.4.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.4.0';
-import { I } from './icons.js?v=1.4.0';
-import { face } from './cards.js?v=1.4.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=1.4.1';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.4.1';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.4.1';
+import { I } from './icons.js?v=1.4.1';
+import { face } from './cards.js?v=1.4.1';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -319,7 +319,7 @@ function income(card, M, b) {
     cols: full.map(m => ({ label: m.label, a: m.byJob[0] || 0, b: sum(m.byJob.slice(1)), m })),
     read: c => `${c.label} · ${money(c.m.total)}${byJob(c.m.byJob)}`,
   });
-  const top = best(full, m => m.total), perHour = M.ytd.hours ? M.ytd.takeHome / M.ytd.hours : null;
+  const top = best(full, m => m.total), perHour = M.ytd.hours ? (M.ytd.takeHome - M.ytd.earlier + M.ytd.earlierTax) / M.ytd.hours : null; // hours are only on listed checks
   let past = hc({
     cat: 'income', icon: 'income', eyebrow: `Take-home · ${M.year}`, big: money(M.ytd.takeHome), unit: 'so far',
     label: `About ${money(M.avgMonth)} a month lately`,
@@ -345,8 +345,9 @@ function income(card, M, b) {
     });
   }
   past += sec('By job', rows(M.jobs.map(j => {
-    const a = j.actual.filter(s => s.date.getFullYear() === M.year), hrs = sum(a.map(s => (s.hours || 0) + (s.otHours || 0))), th = sum(a.map(s => s.takeHome));
-    return { icon: I.income, color: CAT.income, t: j.name, s: `${j.role}${j.rate ? ` · ${money(j.rate, true)}/hr` : ''}${hrs ? ` · ${money(th / hrs, true)}/hr take-home` : ''}`, v: money(th), vs: hrs ? `${Math.round(hrs).toLocaleString('en-US')} hrs` : '' };
+    const a = j.actual.filter(s => s.date.getFullYear() === M.year), hrs = sum(a.map(s => (s.hours || 0) + (s.otHours || 0))), listed = sum(a.map(s => s.takeHome));
+    const th = listed + (j.earlier?.takeHome || 0);
+    return { icon: I.income, color: CAT.income, t: j.name, s: `${j.role}${j.rate ? ` · ${money(j.rate, true)}/hr` : ''}${hrs ? ` · ${money(listed / hrs, true)}/hr take-home` : ''}`, v: money(th), vs: hrs ? `${Math.round(hrs).toLocaleString('en-US')} hrs` : '' };
   })));
 
   /* now: this month, the next paydays, what a month really looks like per job */
@@ -593,7 +594,7 @@ function credit(card, M, b) {
   }) + stats([
     { l: 'Statements', v: String(c.all.length), s: `since ${monthYear(c.since)}` },
     { l: 'Biggest', v: money(c.maxStatement.purchases), s: monthYear(c.maxStatement.date) },
-    { l: 'Paid in full', v: `${c.streak}<em> in a row</em>`, s: `of ${c.all.length} statements` },
+    { l: 'Paid in full', v: `${c.streak}<em> in a row</em>`, s: c.all.length > 1 ? `${c.paidOff} of ${c.all.length - 1} paid off` : 'first statement' },
     { l: 'Interest paid', v: money(sum(intYears.map(([, v]) => v)), true), s: intYears.map(([y, v]) => `${y}: ${money(v, true)}`).join(' · ') || 'never' },
   ]);
   /* now */

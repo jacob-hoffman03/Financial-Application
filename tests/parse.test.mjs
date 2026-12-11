@@ -49,6 +49,7 @@ test('demo planner parses into bills, cards and jobs', () => {
     assert.ok(j.rate > 0 && j.otRate > j.rate);
     for (const s of j.stubs) {
       close(s.takeHome, s.check + (s.kept || 0));
+      close(s.takeHome, s.afterTax, 0.02);   // check + tips paid = gross − tax
       assert.ok(s.taxes, 'tax breakdown found');
       close(Object.values(s.taxes).reduce((a, b) => a + b, 0), s.tax, 0.06);
       assert.equal(s.projected, s.date > TODAY);

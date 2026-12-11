@@ -1,8 +1,8 @@
 /* The cards in the wallet and what's printed on their faces. */
-import { money, signed, pct, esc, signedInt } from './format.js?v=1.4.0';
-import { spark } from './charts.js?v=1.4.0';
-import { I } from './icons.js?v=1.4.0';
-import { scoreBand } from './model.js?v=1.4.0';
+import { money, signed, pct, esc, signedInt } from './format.js?v=1.4.1';
+import { spark } from './charts.js?v=1.4.1';
+import { I } from './icons.js?v=1.4.1';
+import { scoreBand } from './model.js?v=1.4.1';
 
 const CREDIT_THEMES = ['titanium', 'midnight', 'rose', 'graphite'];
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');

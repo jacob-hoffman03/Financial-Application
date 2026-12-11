@@ -2,7 +2,7 @@
    Paystubs), so the app shows something before a sheet is connected and the parser is tested on
    the same shapes it reads in real life. Every name and number here is invented. Built around
    today's date so the demo never goes stale. */
-import { MONTHS } from './format.js?v=1.4.0';
+import { MONTHS } from './format.js?v=1.4.1';
 
 const fm = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const m2 = n => Math.round(n * 100) / 100;
@@ -47,8 +47,8 @@ export function demoSheets(today = new Date()) {
       const fed = m2(gross * 0.082), ss = m2(gross * 0.062), med = m2(gross * 0.0145), st = m2(gross * 0.024), sdi = m2(gross * 0.011);
       const tax = m2(fed + ss + med + st + sdi);
       const check = m2(gross - tax - tips);           // tips are paid out nightly; the check is wages after tax
-      const keptEach = m2((tips * 0.64) / 3);         // servers tip out the bar and bussers
-      const kept = j.server ? m2(keptEach * 3) : tips;
+      const keptEach = m2(tips / 6);                  // a server's sheet shows tips per shift (3 a week)
+      const kept = tips;
       if (!future) { cg = m2(cg + gross); cn = m2(cn + check); ct = m2(ct + tax); recent[j.name].push({ m: d.getMonth(), take: check + kept }); }
       const mon = d.getMonth() !== lastMonth ? MONTHS[d.getMonth()] : null;
       lastMonth = d.getMonth();
