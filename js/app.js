@@ -113,7 +113,7 @@ function homeHTML(M) {
     h += `<div class="block"><h2>Next paydays</h2><div class="rows">${M.paydays.slice(0, 3).map(p => `
       <div class="r"><span class="r-ic" style="--hc:${CAT.income}">${I.pay}</span>
       <span class="r-t"><b>${weekday(p.date)}, ${dateShort(p.date)}</b><span>${esc(p.job)}${p.listed ? '' : ' · estimated'}</span></span>
-      <span class="r-v"><b>${p.listed ? '' : '≈ '}${money(p.amount)}</b></span></div>`).join('')}</div></div>`;
+      <span class="r-v"><b>${p.listed ? '' : '≈ '}${money(p.amount, p.listed)}</b>${p.tips >= 1 ? `<small>+ ${money(p.tips)} tips</small>` : ''}</span></div>`).join('')}</div></div>`;
   }
   h += `<div class="block"><h2>Predictions</h2><div class="rows">${M.insights.map(x => `
     <button class="r r-btn" type="button" data-open="${x.open}"><span class="r-ic" style="--hc:${CAT[x.cat]}">${I[x.icon]}</span>

@@ -332,9 +332,9 @@ function income(card, M, b) {
     { l: 'Take-home', v: money(M.ytd.takeHome), s: 'checks + tips kept' },
     { l: 'Hours worked', v: Math.round(M.ytd.hours).toLocaleString('en-US'), s: perHour ? `${money(perHour, true)}/hr take-home` : '' },
   ]) + hc({
-    cat: 'income', icon: 'pay', eyebrow: 'Paychecks', big: money(mean(recentChecks)), unit: 'per paycheck',
-    label: 'Average of your last paychecks, with each month’s lowest and highest',
-    body: b.slot(range) + key([['rng', 'Month’s lowest to highest'], ['dot', 'Average paycheck']]),
+    cat: 'income', icon: 'pay', eyebrow: 'Per pay period', big: money(mean(recentChecks)), unit: 'check + tips',
+    label: 'What each pay period brings home (the check plus tips you kept), with each month’s lowest and highest',
+    body: b.slot(range) + key([['rng', 'Month’s lowest to highest'], ['dot', 'Average pay period']]),
   }) + hc({ cat: 'income', icon: 'bill', eyebrow: 'Where your gross goes', big: money(M.ytd.gross), unit: 'this year', body: gross })
     + sec('Jobs', jobs);
 
@@ -371,7 +371,7 @@ function income(card, M, b) {
   });
   const pays = rows(M.paydays.slice(0, 6).map(p => ({
     icon: I.pay, color: CAT.income, t: `${weekday(p.date)}, ${dateShort(p.date)}`, s: p.job + (p.listed ? ' · in your sheet' : ' · estimated'),
-    v: (p.listed ? '' : '≈ ') + money(p.amount), vs: p.listed ? '' : `${money(p.lo)}–${money(p.hi)}`,
+    v: (p.listed ? '' : '≈ ') + money(p.amount, p.listed), vs: [p.listed ? '' : `${money(p.lo)}–${money(p.hi)}`, p.tips >= 1 ? `+ ${money(p.tips)} tips` : ''].filter(Boolean).join(' · '),
   })));
   const forecast = hc({
     cat: 'income', icon: 'trend', eyebrow: 'Next 12 months', big: money(M.sc.mid * 12), unit: 'take-home',

@@ -143,19 +143,21 @@ function forecastPaydays(jobs, today) {
   for (const j of jobs) {
     const act = j.actual.slice(-6);
     if (!act.length) continue;
-    const vals = act.map(s => s.takeHome), amt = mean(vals), sd = std(vals);
+    // payday = the check that lands that day; tips kept were already in hand at each shift
+    const chk = s => (s.check != null ? s.check : s.takeHome), tip = s => Math.max(0, (s.takeHome || 0) - chk(s));
+    const vals = act.map(chk), amt = mean(vals), sd = std(vals), tipAvg = mean(act.map(tip)), thAvg = mean(act.map(s => s.takeHome));
     const gaps = [];
     for (let i = 1; i < j.stubs.length; i++) {
       const g = (j.stubs[i].date - j.stubs[i - 1].date) / 864e5;
       if (g >= 6) gaps.push(g);
     }
     const every = Math.round(median(gaps.slice(-6))) || 14;
-    const items = j.stubs.filter(s => s.date > today).map(s => ({ job: j.name, date: s.date, amount: s.takeHome, lo: s.takeHome, hi: s.takeHome, listed: true, counted: !s.projected }));
+    const items = j.stubs.filter(s => s.date > today).map(s => ({ job: j.name, date: s.date, amount: chk(s), tips: tip(s), takeHome: s.takeHome, lo: chk(s), hi: chk(s), listed: true, counted: !s.projected }));
     let d = new Date(j.stubs[j.stubs.length - 1].date);
     let guard = 0;
     while (items.length < 3 && guard++ < 60) {
       d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + every);
-      if (d > today) items.push({ job: j.name, date: d, amount: amt, lo: Math.max(0, amt - sd), hi: amt + sd, listed: false });
+      if (d > today) items.push({ job: j.name, date: d, amount: amt, tips: tipAvg, takeHome: thAvg, lo: Math.max(0, amt - sd), hi: amt + sd, listed: false });
     }
     out.push(...items);
   }
@@ -338,11 +340,11 @@ function buildInsights(M) {
   const cur = M.months.find(x => x.partial);
   if (cur && M.billsMonthly > 0) {
     const ahead = M.paydays.filter(p => !p.counted && p.date.getFullYear() === M.today.getFullYear() && p.date.getMonth() === cur.m && p.date >= M.today);
-    const coming = ahead.reduce((t, p) => t + p.amount, 0), end = cur.total + coming - M.billsMonthly;
+    const coming = ahead.reduce((t, p) => t + p.takeHome, 0), end = cur.total + coming - M.billsMonthly;
     out.push({
       cat: 'income', icon: 'pay', tone: end >= 0 ? 'good' : 'bad',
       title: `${MONTHS[cur.m]} should end ${end >= 0 ? `${signed(end)} after bills` : `${money(-end)} short of bills`}`,
-      text: `${money(cur.total)} in your sheet so far${ahead.length ? ` + ${money(coming)} from ${ahead.length} more check${ahead.length === 1 ? '' : 's'}` : ''} − ${money(M.billsMonthly)} bills.`,
+      text: `${money(cur.total)} in your sheet so far${ahead.length ? ` + ${money(coming)} from ${ahead.length} more paycheck${ahead.length === 1 ? '' : 's'} and tips` : ''} − ${money(M.billsMonthly)} bills.`,
       open: 'income',
     });
   }
