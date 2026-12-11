@@ -40,7 +40,7 @@ test('demo planner parses into bills, cards and jobs', () => {
     assert.ok(c.statements.length >= 1 && c.statements.length <= 12);
     for (const s of c.statements) {
       close(s.available, s.limit - s.balance);
-      close(s.util, s.balance / s.limit, 1e-6);
+      close(s.util, s.balance / s.limit, 1e-4); // the sheet rounds to 2 decimals of a percent
     }
   }
 
@@ -149,4 +149,32 @@ test('year-to-date gross includes pay before the first listed check', () => {
   close(M.ytd.earlier, add);
   close(M.ytd.gross, M0.ytd.gross + add);
   close(M.ytd.tax, M0.ytd.tax + 50);
+});
+
+test('outlook: this month plus 12, payday counts, focus targets and actual Low/Mid/High', () => {
+  const M = build(parsePlanner(demoSheets(TODAY), { today: TODAY }), TODAY);
+  const O = M.outlook;
+  assert.equal(O.months.length, 13);
+  assert.equal(O.ahead.length, 4);
+  for (const x of O.months) {
+    assert.ok(x.lo <= x.income + 0.01 && x.income <= x.hi + 0.01);
+    close(x.left, x.income - M.billsMonthly);
+    assert.ok(x.counts.every(c => c >= 1 && c <= 3), 'biweekly jobs pay 1 to 3 times a month');
+  }
+  close(O.months[12].cum, O.months.reduce((t, x) => t + x.left, 0));
+  assert.ok(M.focus.length >= 3 && M.focus.every(f => f.title && f.target && f.open));
+  for (const x of M.lmh) assert.ok(x.per.low <= x.per.mid && x.per.mid <= x.per.high && x.month.mid === Math.round(x.per.mid * x.usual * 100) / 100);
+  for (const c of M.cards.filter(c => !c.isNew)) assert.ok(c.ahead.length >= 3 && c.ahead.every(s => s.projected));
+});
+
+test('statements keep the sheet’s own Available and Utilization', () => {
+  const p = parsePlanner({ sheets: [{ name: 'Statements', values: [
+    ['Blue Credit Statement', 'Period ( 2026 )', 'Blue Credit (G/1%)'],
+    ['Limit', 'Purchases (-)', 'Payments (+)', 'Statement', 'Available', 'Utilization (%)', 'FICO'],
+    ['Jan 08', '$1,000.00', '$100.00', '$50.00', '$93.58', '$906.00', '9.40%', '700'],
+    ['Feb 08', '$1,000.00', '$100.00', '$50.00', '$50.00', '$2,000.00', '5.00%', '700'],
+  ] }] }, { today: TODAY });
+  const [a, b] = p.cards[0].statements;
+  assert.equal(a.available, 906); close(a.util, 0.094);
+  assert.equal(b.available, 950); close(b.util, 0.05); assert.ok(b.availNote);
 });

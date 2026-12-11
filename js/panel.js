@@ -3,7 +3,7 @@
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
 import { chart, key, shares, stats } from './charts.js';
 import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js';
-import { CAT, scoreBand, addMonths } from './model.js';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js';
 import { I } from './icons.js';
 import { face } from './cards.js';
 
@@ -223,14 +223,19 @@ function buildPages(card, M) {
 /* ---- Monthly Flow ---- */
 function flow(card, M, b) {
   const target = M.saveTarget ? M.saveTarget / 12 : M.sc.mid * M.saveRate;
-  const cols = M.months.filter(m => !m.future).map(m => ({ label: m.label, total: m.total, v: m.total > 0 ? Math.round(m.total - M.billsMonthly) : null, proj: m.partial }));
-  const full = cols.filter(c => c.v != null && !c.proj);
+  const O = M.outlook;
+  const past = M.months.filter(m => !m.future && !m.partial).map(m => ({ label: m.label, total: m.total, v: m.total > 0 ? Math.round(m.total - M.billsMonthly) : null }));
+  const aheadCols = O.ahead.map(x => ({ label: x.label, total: x.income, v: Math.round(x.left), proj: true, x }));
+  const cols = [...past, ...aheadCols];
+  const full = past.filter(c => c.v != null);
   const best = full.reduce((a, c) => (!a || c.v > a.v ? c : a), null);
   const worst = full.reduce((a, c) => (!a || c.v < a.v ? c : a), null);
   const ahead = full.filter(c => c.v >= target).length;
   const flowChart = chart({
-    kind: 'bar', cols, color: CAT.flow, goal: { v: target }, label: 'Left over each month',
-    read: c => (c.v == null ? `${c.label} · no paychecks yet` : `${c.label}${c.proj ? ' so far' : ''} · took home ${money(c.total)}, bills ${money(M.billsMonthly)} → ${signed(c.v)}`),
+    kind: 'bar', cols, color: CAT.flow, goal: { v: target }, label: 'Left over each month', split: past.length,
+    read: c => (c.v == null ? `${c.label} · no paychecks yet`
+      : c.proj ? `${c.label} · expect ${money(c.total)}${c.x.current ? ` (${money(c.x.sofar)} so far)` : ''} − bills ${money(M.billsMonthly)} → ${signed(c.v)}`
+      : `${c.label} · took home ${money(c.total)}, bills ${money(M.billsMonthly)} → ${signed(c.v)}`),
   });
   const groups = M.bills.groups.filter(g => !g.future).sort((a, z) => z.total - a.total);
   const where = shares([
@@ -242,7 +247,7 @@ function flow(card, M, b) {
     cat: 'flow', icon: 'flow', eyebrow: 'Monthly flow', big: signed(M.left.mid), unit: '/ month',
     label: `Left over at your Mid month of ${money(M.sc.mid)}`,
     tline: `${money(M.sc.mid)} in · ${money(M.billsMonthly)} out`,
-    body: b.slot(flowChart) + key([['sq', 'Left over after bills'], ['goal', `${Math.round(M.saveRate * 100)}% savings goal`], ['proj', 'This month so far']]),
+    body: b.slot(flowChart) + key([['sq', 'Left over after bills'], ['proj', 'Expected'], ['goal', `${Math.round(M.saveRate * 100)}% savings goal`]]),
   }) + stats([
     { l: 'Best month', v: best ? signed(best.v) : '–', s: best?.label || '' },
     { l: 'Toughest month', v: worst ? signed(worst.v) : '–', s: worst?.label || '' },
@@ -253,17 +258,32 @@ function flow(card, M, b) {
   const goals = M.goals.filter(g => ['save', 'emergency', 'move'].includes(g.id) || g.id.startsWith('sheet-')).map(goalCard).join('')
     + (M.sheetGoals.length ? '' : note('Add a "Goals" tab to your sheet (Goal · Target · Saved · Date) and your own goals show up here too.'));
 
-  const P = M.proj;
+  const P = M.proj, OM = O.months.slice(1);
+  const monthly = chart({
+    kind: 'range', color: CAT.flow, label: 'Left over, month by month', goal: { v: target }, split: Math.min(6, full.length),
+    cols: [...full.slice(-6).map(c => ({ label: c.label, v: c.v })), ...OM.map(x => ({ label: x.label, v: x.left, lo: x.leftLo, hi: x.leftHi, proj: true, x }))],
+    read: c => (c.proj ? `${monthYear(c.x.date)} · expect ${signed(c.v)} after bills (${signed(c.lo)} to ${signed(c.hi)}) · ${c.x.counts.reduce((a, z) => a + z, 0)} paydays${c.x.extra.some(Boolean) ? ', one extra' : ''}` : `${c.label} · ${signed(c.v)} after bills`),
+  });
+  const ahead3 = O.ahead.slice(1), extraM = OM.filter(x => x.extra.some(Boolean));
+  let forecast = hc({
+    cat: 'flow', icon: 'trend', eyebrow: `Next ${AHEAD} months`, big: signed(sum(ahead3.map(x => x.left))), unit: 'after bills',
+    label: `From your pay rhythm: ${M.jobs.map((j, i) => O.rhythm[i] ? `${j.name} every ${O.rhythm[i].every} days (≈ ${money(O.rhythm[i].mean)})` : '').filter(Boolean).join(', ')}`,
+    tline: `Goal ${money(target * AHEAD)} saved by ${ahead3[ahead3.length - 1]?.label || ''}`, tone: sum(ahead3.map(x => x.left)) >= target * AHEAD ? 'up' : 'down',
+    body: b.slot(monthly) + key([['dot', 'Actual'], ['proj', 'Expected'], ['rng', 'Likely range'], ['goal', 'Savings goal']]),
+  }) + stats([
+    ...ahead3.map(x => ({ l: monthYear(x.date), v: signed(x.left), s: `${money(x.income)} in${x.extra.some(Boolean) ? ' · extra payday' : ''}` })),
+    { l: 'Extra-payday months', v: String(extraM.length), s: extraM.map(x => x.label).join(', ') || 'none in 12 months' },
+  ]);
   const projChart = chart({
     kind: 'range', color: CAT.flow, label: 'Savings forecast',
-    cols: P.map(p => ({ label: p.label, v: p.mid, lo: p.low, hi: p.high })),
-    hint: 'Tap the chart for a month',
-    read: (c, i) => `By ${monthYear(P[i].date)} · ${money(c.v)} at Mid (Low ${money(c.lo)} – High ${money(c.hi)})`,
+    cols: OM.map(x => ({ label: x.label, v: x.cum, lo: x.cumLo, hi: x.cumHi, proj: true, date: x.date })),
+    read: c => `By the end of ${monthYear(c.date)} · ${money(c.v)} set aside (${money(c.lo)} – ${money(c.hi)})`,
   });
-  let forecast = hc({
-    cat: 'flow', icon: 'trend', eyebrow: 'Next 12 months', big: money(M.left.mid * 12), unit: 'set aside',
-    label: 'If every month is a Mid month', tline: `Low ${short(M.left.low * 12)} · High ${short(M.left.high * 12)}`,
-    body: b.slot(projChart) + key([['rng', 'Low to High month'], ['dot', 'Mid month']]),
+  forecast += hc({
+    cat: 'flow', icon: 'save', eyebrow: 'Next 12 months', big: money(OM[OM.length - 1].cum), unit: 'set aside at this pace',
+    label: `Counting the rest of ${O.ahead[0].label}. Your sheet’s Mid plan says ${money(M.left.mid * 12)} a year.`,
+    tline: `Goal ${money(target * 12)} a year`, tone: OM[OM.length - 1].cum >= target * 12 ? 'up' : 'down',
+    body: b.slot(projChart) + key([['proj', 'Expected'], ['rng', 'Likely range']]),
   });
   if (M.future > 0) {
     const w = M.withFuture, name = M.futureGroups.map(g => g.name).join(' & ');
@@ -289,10 +309,12 @@ function flow(card, M, b) {
 function income(card, M, b) {
   const shown = M.months.filter(m => !m.future);
   const j0 = M.jobs[0], others = M.jobs.slice(1);
+  const O = M.outlook, pastM = shown.filter(m => !m.partial);
   const stack = chart({
-    kind: 'stack', color: CAT.income, label: 'Take-home by month',
-    cols: shown.map(m => ({ label: m.label, a: m.byJob[0] || 0, b: sum(m.byJob.slice(1)), total: m.total, by: m.byJob, proj: m.partial })),
-    read: c => `${c.label}${c.proj ? ' so far' : ''} · ${money(c.total)}` + (M.jobs.length > 1 ? ' — ' + M.jobs.map((j, i) => `${j.name} ${money(c.by[i])}`).join(', ') : ''),
+    kind: 'stack', color: CAT.income, label: 'Take-home by month', split: pastM.length,
+    cols: [...pastM.map(m => ({ label: m.label, a: m.byJob[0] || 0, b: sum(m.byJob.slice(1)), total: m.total, by: m.byJob })),
+      ...O.ahead.map(x => ({ label: x.label, a: x.byJob[0] || 0, b: sum(x.byJob.slice(1)), total: x.income, by: x.byJob, proj: true, x }))],
+    read: c => `${c.label}${c.proj ? ` · expect ${money(c.total)}${c.x.current ? ` (${money(c.x.sofar)} so far)` : ''}` : ` · ${money(c.total)}`}` + (M.jobs.length > 1 ? ' — ' + M.jobs.map((j, i) => `${j.name} ${money(c.by[i])}${c.proj ? ` (${c.x.counts[i]} paydays)` : ''}`).join(', ') : ''),
   });
   const checkCols = shown.map(m => ({ label: m.label, v: m.checks.length ? mean(m.checks) : null, lo: m.checks.length ? Math.min(...m.checks) : null, hi: m.checks.length ? Math.max(...m.checks) : null, n: m.checks.length, proj: m.partial }));
   const recentChecks = M.jobs.flatMap(j => j.actual.slice(-6).map(s => s.takeHome));
@@ -325,7 +347,7 @@ function income(card, M, b) {
     cat: 'income', icon: 'income', eyebrow: 'Income', big: money(M.avgMonth), unit: '/ month',
     label: 'Average take-home · last 6 full months',
     tline: M.trend != null ? `${trendLine(M.trend)} vs the 6 months before` : '', tone: M.trend >= 0 ? 'up' : 'down',
-    body: b.slot(stack) + key(M.jobs.length > 1 ? [['sq', j0.name], ['sq2', others.map(j => j.name).join(' + ')], ['proj', 'This month so far']] : [['sq', j0.name], ['proj', 'This month so far']]),
+    body: b.slot(stack) + key(M.jobs.length > 1 ? [['sq', j0.name], ['sq2', others.map(j => j.name).join(' + ')], ['proj', 'Expected']] : [['sq', j0.name], ['proj', 'Expected']]),
   }) + stats([
     { l: 'Gross this year', v: money(M.ytd.gross), s: `${M.ytd.checks} paychecks` },
     { l: 'Taxes', v: money(M.ytd.tax), s: M.ytd.gross ? pct(M.ytd.tax / M.ytd.gross) + ' of gross' : '' },
@@ -360,24 +382,37 @@ function income(card, M, b) {
       note: '',
     });
   });
-  const goals = g.map(goalCard).join('');
+  const lmh = (M.lmh || []).map(x => {
+    const since = new Date(x.since), sh = x.sheet;
+    const row = k => ({ l: k[0].toUpperCase() + k.slice(1) + ' month', v: money(x.month[k]), s: `${money(x.per[k])} a pay period${sh?.[k] != null ? ` · sheet ${money(sh[k])}` : ''}` });
+    const off = sh?.mid ? x.month.mid / sh.mid - 1 : null;
+    return hc({
+      cat: 'income', icon: 'pay', eyebrow: `${x.job}: your actual Low / Mid / High`, big: money(x.month.mid), unit: 'Mid month',
+      label: `From your last ${x.periods} pay periods (since ${dateShort(since)}), a month with ${x.usual} paydays. Low is a slower month, High a busier one.`,
+      tline: off == null ? '' : Math.abs(off) < 0.05 ? 'Matches the Mid in your sheet' : `${off > 0 ? '▲' : '▼'} ${money(Math.abs(x.month.mid - sh.mid))} vs the Mid in your sheet`, tone: off == null || Math.abs(off) < 0.05 ? 'flat' : off > 0 ? 'up' : 'down',
+    }) + stats([row('low'), row('mid'), row('high'), { l: 'Whole year', v: money(x.yearMid * x.usual), s: Math.abs(x.shift) >= 0.15 ? `${x.shift < 0 ? 'down' : 'up'} ${pct(Math.abs(x.shift))} lately` : 'steady all year' }]);
+  }).join('');
+  const goals = g.map(goalCard).join('') + lmh
+    + (M.lmh?.length ? note('Quartiles of your recent paychecks (checks + tips kept): Low = lower quarter, Mid = middle, High = upper quarter. Months with a 3rd payday land above High.') : '');
 
   /* forecast: last 6 months as dots, the next 12 as Low–High capsules */
   const past = M.full.slice(-6).map(m => ({ label: m.label, v: m.total }));
-  const fut = M.proj.map(p => ({ label: p.label, v: M.sc.mid, lo: M.sc.low, hi: M.sc.high, proj: true, date: p.date }));
+  const fut = O.months.slice(1).map(x => ({ label: x.label, v: x.income, lo: x.lo, hi: x.hi, proj: true, date: x.date, x }));
   const fc = chart({
-    kind: 'range', color: CAT.income, label: 'Income forecast', cols: [...past, ...fut],
-    read: c => (c.proj ? `${monthYear(c.date)} · expect ${money(c.v)} (Low ${money(c.lo)} – High ${money(c.hi)})` : `${c.label} · took home ${money(c.v)}`),
+    kind: 'range', color: CAT.income, label: 'Income forecast', cols: [...past, ...fut], goal: M.sc.mid ? { v: M.sc.mid } : null, split: past.length,
+    read: c => (c.proj ? `${monthYear(c.date)} · expect ${money(c.v)} (${money(c.lo)} – ${money(c.hi)}) · ${M.jobs.map((j, i) => `${c.x.counts[i]} ${j.name}`).join(' + ')} paydays` : `${c.label} · took home ${money(c.v)}`),
   });
+  const yr = O.months.slice(1);
   const pays = rows(M.paydays.slice(0, 6).map(p => ({
     icon: I.pay, color: CAT.income, t: `${weekday(p.date)}, ${dateShort(p.date)}`, s: p.job + (p.listed ? ' · in your sheet' : ' · estimated'),
     v: (p.listed ? '' : '≈ ') + money(p.amount, p.listed), vs: [p.listed ? '' : `${money(p.lo)}–${money(p.hi)}`, p.tips >= 1 ? `+ ${money(p.tips)} tips` : ''].filter(Boolean).join(' · '),
   })));
   const forecast = hc({
-    cat: 'income', icon: 'trend', eyebrow: 'Next 12 months', big: money(M.sc.mid * 12), unit: 'take-home',
-    label: 'Expected at your Mid month', tline: `Low ${short(M.sc.low * 12)} · High ${short(M.sc.high * 12)}`,
-    body: b.slot(fc) + key([['dot', 'Actual month'], ['rng', 'Low to High'], ['proj', 'Mid (expected)']]),
-  }) + sec('Next paydays', pays);
+    cat: 'income', icon: 'trend', eyebrow: 'Next 12 months', big: money(sum(yr.map(x => x.income))), unit: 'take-home',
+    label: 'Expected from your pay rhythm: paydays in each month × your usual pay period', tline: `Your sheet’s Mid plan: ${short(M.sc.mid * 12)}`, tone: sum(yr.map(x => x.income)) >= M.sc.mid * 12 ? 'up' : 'down',
+    body: b.slot(fc) + key([['dot', 'Actual'], ['proj', 'Expected'], ['rng', 'Likely range'], ['goal', 'Mid month']]),
+  }) + stats(O.ahead.slice(1).map(x => ({ l: monthYear(x.date), v: money(x.income), s: M.jobs.map((j, i) => `${x.counts[i]}× ${j.name}`).join(' · ') })).concat(O.perHour ? [{ l: 'Per extra hour', v: money(O.perHour, true), s: 'take-home, last 6 checks' }] : []))
+    + sec('Next paydays', pays);
   return [overview, goals, forecast];
 }
 
@@ -436,10 +471,10 @@ function bills(card, M, b) {
 /* ---- Credit score ---- */
 function score(card, M, b) {
   const f = M.fico, last = f.last;
-  const pts = [...f.actual.map(x => ({ label: monthName(x.m), v: x.score, d: x.delta, m: x.m })), ...f.list.filter(x => x.range && x.key > last.key).slice(0, 1).map(x => ({ label: monthName(x.m), v: x.score, lo: x.low, hi: x.high, proj: true, m: x.m }))];
+  const pts = [...f.actual.map(x => ({ label: monthName(x.m), v: x.score, d: x.delta, m: x.m })), ...f.forecast.slice(0, AHEAD + 1).map(x => ({ label: monthName(x.m), v: Math.round(x.score), lo: Math.round(x.low), hi: Math.round(x.high), proj: true, m: x.m, sheet: x.fromSheet }))];
   const line = chart({
-    kind: 'line', color: CAT.score, band: [740, 799], label: 'Credit score by month', minPad: 6, fmt: v => String(Math.round(v)), cols: pts,
-    read: c => (c.proj ? `${c.label} · expected ${c.lo}–${c.hi}` : `${c.label} · ${c.v}${c.d != null ? ` (${signedInt(c.d)})` : ''} · ${scoreBand(c.v)}`),
+    kind: 'line', color: CAT.score, band: [740, 799], label: 'Credit score by month', minPad: 6, fmt: v => String(Math.round(v)), cols: pts, split: f.actual.length,
+    read: c => (c.proj ? `${c.label} · expected ${c.lo}–${c.hi}${c.sheet ? ' (your sheet)' : ''}` : `${c.label} · ${c.v}${c.d != null ? ` (${signedInt(c.d)})` : ''} · ${scoreBand(c.v)}`),
   });
   const first = f.actual[0];
   const overview = hc({
@@ -478,7 +513,7 @@ function score(card, M, b) {
 /* ---- a credit card ---- */
 function credit(card, M, b) {
   const c = card.card, cur = c.current, goal = c.goalUtil ?? 0.1;
-  const all = [...c.actual, ...(c.next ? [c.next] : [])];
+  const all = [...c.actual, ...c.ahead];
   let overview;
   if (c.isNew) {
     overview = hc({
@@ -487,23 +522,23 @@ function credit(card, M, b) {
     }) + note('Charts fill in after the first statement lands in your sheet.');
   } else {
     const bars = chart({
-      kind: 'bar', color: CAT.credit, label: 'Purchases by statement',
+      kind: 'bar', color: CAT.credit, label: 'Purchases by statement', split: c.actual.length,
       cols: all.map(s => ({ label: MONTHS[s.month], v: s.purchases, s, proj: s.projected })),
-      read: k => `${k.s.label}${k.proj ? ' (planned)' : ''} · bought ${money(k.s.purchases, true)}, paid ${money(k.s.payments, true)}, balance ${money(k.s.balance, true)}`,
+      read: k => `${k.s.label}${k.s.estimate ? ' (estimate)' : k.proj ? ' (planned)' : ''} · bought ${money(k.s.purchases, true)}, paid ${money(k.s.payments, true)}, balance ${money(k.s.balance, true)}`,
     });
     const utilC = chart({
-      kind: 'line', color: CAT.credit, band: [0, goal || 0.001], zero: true, fmt: v => pct(v, v && v < 0.1 ? 1 : 0), label: 'Utilization',
+      kind: 'line', color: CAT.credit, band: [0, goal || 0.001], zero: true, fmt: v => pct(v, v && v < 0.1 ? 1 : 0), label: 'Utilization', split: c.actual.length,
       cols: all.map(s => ({ label: MONTHS[s.month], v: s.util, s, proj: s.projected })),
-      read: k => `${k.s.label} · ${pct(k.v, 2)} used (${money(k.s.balance, true)} of ${money(k.s.limit)})`,
+      read: k => `${k.s.label}${k.s.estimate ? ' (estimate)' : k.proj ? ' (planned)' : ''} · ${pct(k.v, 2)} used (${money(k.s.balance, true)} of ${money(k.s.limit)})`,
     });
     const tone = cur.util <= Math.max(goal, 0.0001) + 0.0001 ? 'up' : cur.util <= 0.3 ? 'flat' : 'down';
     overview = hc({
       cat: 'credit', icon: 'credit', eyebrow: c.name, big: money(cur.balance, true), unit: 'balance',
       label: `${cur.label} statement`, tline: `${pct(cur.util, cur.util > 0 && cur.util < 0.01 ? 2 : 1)} used of ${money(cur.limit)}`, tone,
-      body: b.slot(bars) + key([['sq', 'Purchases'], ['proj', 'Planned']]),
+      body: b.slot(bars) + key([['sq', 'Purchases'], ['proj', 'Planned or estimated']]),
     }) + stats([
       { l: 'Limit', v: money(cur.limit), s: c.limitUps.length ? `raised in ${MONTHS[c.limitUps[c.limitUps.length - 1].month]}` : '' },
-      { l: 'Available', v: money(cur.available), s: 'after the statement' },
+      { l: 'Available', v: money(cur.available), s: cur.availNote ? 'worked out: check your sheet' : 'after the statement' },
       { l: 'Paid in full', v: `${c.streak}<em> mo</em>`, s: 'in a row' },
       { l: 'Spending', v: money(c.avgPurchases), s: 'a month, last 3' },
     ]) + hc({

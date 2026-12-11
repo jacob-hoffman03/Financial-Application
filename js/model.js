@@ -15,9 +15,13 @@ const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
 const std = a => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(sum(a.map(v => (v - m) ** 2)) / (a.length - 1)); };
 const median = a => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+const quant = (a, f) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * f, lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const r2 = v => Math.round(v * 100) / 100;
 export const addMonths = (d, k) => new Date(d.getFullYear(), d.getMonth() + k, 1);
+/* how many months ahead the charts look, past this one */
+export const AHEAD = 3;
+const ordinal = n => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
 
 export function scoreBand(s) {
   if (s == null) return '';
@@ -107,7 +111,7 @@ export function build(p, today = new Date()) {
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
 
   const paydays = forecastPaydays(jobs, today);
-  const cards = p.cards.map(c => creditCard(c));
+  const cards = p.cards.map(c => creditCard(c, AHEAD));
   const fico = ficoSeries(p.cards, today);
   const live = cards.filter(c => c.current && !c.current.projected);
   const util = {
@@ -125,7 +129,11 @@ export function build(p, today = new Date()) {
     saveTarget: p.bills.saveTarget,
     sheetGoals: p.goals || [],
   };
+  M.saveMonthly = M.saveTarget ? M.saveTarget / 12 : sc.mid * M.saveRate;
+  M.outlook = buildOutlook(M);
+  M.lmh = actualLMH(M);
   M.goals = buildGoals(M);
+  M.focus = buildFocus(M);
   M.insights = buildInsights(M);
   return M;
 }
@@ -135,6 +143,89 @@ function commonYear(jobs) {
   jobs.forEach(j => j.stubs.forEach(s => { const y = s.date.getFullYear(); c[y] = (c[y] || 0) + 1; }));
   const ys = Object.keys(c);
   return ys.length ? +ys.sort((a, b) => c[b] - c[a])[0] : null;
+}
+
+/* a job's pay rhythm: days between paydays and what one pay period brings home (check + tips kept) */
+function rhythm(j) {
+  const act = j.actual.slice(-6);
+  if (!act.length) return null;
+  const gaps = [];
+  for (let i = 1; i < j.stubs.length; i++) {
+    const g = (j.stubs[i].date - j.stubs[i - 1].date) / 864e5;
+    if (g >= 6) gaps.push(g);
+  }
+  const every = Math.round(median(gaps.slice(-6))) || 14;
+  const th = act.map(s => s.takeHome);
+  const hrs = sum(act.map(s => (s.hours || 0) + (s.otHours || 0)));
+  return { every, mean: mean(th), sd: std(th), usual: Math.floor(28 / every), perHour: hrs ? sum(th) / hrs : null };
+}
+
+/* This month and the next 12, built from each job's pay rhythm: every payday that falls in the
+   month (the rows already planned in your sheet first, then the same rhythm going forward) times
+   what a pay period usually brings home. The range is the usual swing between pay periods. */
+function buildOutlook(M) {
+  const { jobs, today, billsMonthly: bills } = M;
+  const R = jobs.map(rhythm);
+  const start = addMonths(today, 0), end = addMonths(today, 13);
+  const pays = [];
+  jobs.forEach((j, ji) => {
+    const r = R[ji];
+    if (!r) return;
+    j.stubs.filter(s => s.projected && s.date >= start && s.date < end).forEach(s => pays.push({ ji, date: s.date, v: s.takeHome, sd: 0, listed: true }));
+    let d = new Date(j.stubs[j.stubs.length - 1].date);
+    for (let g = 0; g < 120; g++) {
+      d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + r.every);
+      if (d >= end) break;
+      if (d > today) pays.push({ ji, date: d, v: r.mean, sd: r.sd, listed: false });
+    }
+  });
+  const months = [];
+  let cum = 0, cumVar = 0;
+  for (let k = 0; k <= 12; k++) {
+    const d = addMonths(today, k), y = d.getFullYear(), m = d.getMonth();
+    const inM = pays.filter(p => p.date.getFullYear() === y && p.date.getMonth() === m);
+    const done = jobs.map(j => j.actual.filter(s => s.date.getFullYear() === y && s.date.getMonth() === m));
+    const byJob = jobs.map((_, ji) => r2(sum(done[ji].map(s => s.takeHome)) + sum(inM.filter(p => p.ji === ji).map(p => p.v))));
+    const counts = jobs.map((_, ji) => done[ji].length + inM.filter(p => p.ji === ji).length);
+    const income = r2(sum(byJob)), sd = Math.sqrt(sum(inM.map(p => p.sd ** 2)));
+    const left = r2(income - bills);
+    cum += left; cumVar += sd ** 2;
+    months.push({
+      k, date: d, year: y, m, label: MONTHS[m], current: k === 0,
+      sofar: k === 0 ? r2(sum(done.flat().map(s => s.takeHome))) : 0,
+      income, lo: r2(Math.max(0, income - sd)), hi: r2(income + sd), byJob, counts,
+      extra: counts.map((c, ji) => !!R[ji] && c > R[ji].usual),
+      planned: inM.filter(p => p.listed).length, estimated: inM.filter(p => !p.listed).length,
+      left, leftLo: r2(income - sd - bills), leftHi: r2(income + sd - bills),
+      cum: r2(cum), cumLo: r2(cum - Math.sqrt(cumVar)), cumHi: r2(cum + Math.sqrt(cumVar)),
+    });
+  }
+  const recent = jobs.flatMap(j => j.actual.slice(-6));
+  const hrs = sum(recent.map(s => (s.hours || 0) + (s.otHours || 0)));
+  return { months, ahead: months.slice(0, AHEAD + 1), rhythm: R, perHour: hrs ? sum(recent.map(s => s.takeHome)) / hrs : null };
+}
+
+/* Your actual Low / Mid / High per job, from this year's paystubs: the last 12 pay periods
+   (rows paid the same day count as one), lower quartile / median / upper quartile. A month is
+   the usual number of paydays (2 for every-other-week) times that. */
+function actualLMH(M) {
+  const keys = Object.keys(M.bills.scenarios || {});
+  return M.jobs.map((j, ji) => {
+    const by = new Map();
+    for (const s of j.actual) if (s.date.getFullYear() === M.year) by.set(+s.date, (by.get(+s.date) || 0) + (s.takeHome || 0));
+    const all = [...by.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+    if (all.length < 4) return null;
+    const recent = all.slice(-12), usual = M.outlook.rhythm[ji]?.usual || 2;
+    const per = { low: r2(quant(recent, 0.25)), mid: r2(quant(recent, 0.5)), high: r2(quant(recent, 0.75)) };
+    const yearMid = quant(all, 0.5);
+    const sc = M.bills.scenarios?.[keys.find(k => k.toLowerCase() === j.name.toLowerCase())];
+    return {
+      job: j.name, ji, periods: recent.length, total: all.length, usual, per,
+      month: { low: r2(per.low * usual), mid: r2(per.mid * usual), high: r2(per.high * usual) },
+      since: [...by.keys()].sort((a, b) => a - b).slice(-12)[0], yearMid: r2(yearMid), shift: yearMid ? per.mid / yearMid - 1 : 0,
+      sheet: sc ? { low: sc.low?.amount ?? null, mid: sc.mid?.amount ?? null, high: sc.high?.amount ?? null } : null,
+    };
+  }).filter(Boolean);
 }
 
 /* the next few paydays per job: the ones already in the sheet, then estimates on the same rhythm */
@@ -164,7 +255,7 @@ function forecastPaydays(jobs, today) {
   return out.sort((a, b) => a.date - b.date);
 }
 
-function creditCard(c) {
+function creditCard(c, ahead = 3) {
   const act = c.statements.filter(s => !s.projected && s.limit != null);
   const current = act[act.length - 1] || c.statements[c.statements.length - 1] || null;
   const next = c.statements.find(s => s.projected) || null;
@@ -179,9 +270,21 @@ function creditCard(c) {
     if ((c.statements[i].limit || 0) > (c.statements[i - 1].limit || 0)) limitUps.push(c.statements[i]);
   }
   const recent = act.slice(-3);
+  const avgPurchases = mean(recent.map(s => s.purchases || 0));
+  // the next statements: the ones planned in your sheet, then estimates from your last three
+  const plan = c.statements.filter(s => s.projected).map(s => ({ ...s, planned: true }));
+  const est = [];
+  if (act.length) {
+    const lastS = plan[plan.length - 1] || current;
+    const bal = streak >= 2 ? lastS.balance || 0 : mean(recent.map(s => s.balance || 0));
+    for (let k = 1; plan.length + est.length < ahead; k++) {
+      const d = new Date(lastS.date.getFullYear(), lastS.month + k, lastS.day || 28), lim = lastS.limit ?? current.limit;
+      est.push({ label: MONTHS[d.getMonth()], month: d.getMonth(), date: d, limit: lim, purchases: r2(avgPurchases), payments: r2(avgPurchases + (lastS.balance || 0) - bal), balance: r2(bal), util: lim ? bal / lim : 0, projected: true, estimate: true });
+    }
+  }
   return {
-    ...c, actual: act, current, next, streak, limitUps,
-    avgPurchases: mean(recent.map(s => s.purchases || 0)),
+    ...c, actual: act, current, next, streak, limitUps, avgPurchases,
+    ahead: [...plan, ...est].slice(0, Math.max(ahead, plan.length)),
     isNew: act.length === 0,
   };
 }
@@ -306,6 +409,99 @@ function buildGoals(M) {
     });
   }
   return g;
+}
+
+/* ---------- what to focus on over the next few months ---------- */
+function buildFocus(M) {
+  const O = M.outlook, F = [], next = O.ahead.slice(1), save = M.saveMonthly;
+  if (!next.length || !M.jobs.length) return F;
+  const last = next[next.length - 1].label;
+
+  // 1. the savings goal, month by month
+  if (save > 0) {
+    const short = next.filter(x => x.left < save);
+    F.push({
+      cat: 'flow', icon: 'save', tone: short.length ? 'mid' : 'good',
+      title: `Put ${money(save)} aside each month`, target: money(save), when: 'Monthly',
+      text: `Expected after bills: ${next.map(x => `${x.label} ${signed(x.left)}`).join(' · ')}. `
+        + (short.length ? `${short.map(x => x.label).join(' & ')} ${short.length === 1 ? 'comes' : 'come'} up short, so bank extra in the others.` : `Each one covers it, with at least ${money(Math.min(...next.map(x => x.left)) - save)} spare.`),
+      open: 'flow',
+    });
+  }
+  // 2. months with an extra payday
+  const extras = [];
+  O.months.slice(1).forEach(x => M.jobs.forEach((j, ji) => { if (x.extra[ji]) extras.push({ x, j, ji }); }));
+  const soon = extras.filter(e => e.x.k <= AHEAD);
+  if (soon.length) {
+    const e = soon[0], r = O.rhythm[e.ji];
+    F.push({
+      cat: 'income', icon: 'pay', tone: 'good',
+      title: `${e.x.label} has a ${ordinal(e.x.counts[e.ji])} ${e.j.name} payday`, target: '≈ ' + money(r.mean), when: e.x.label,
+      text: `Most months have ${r.usual}. Banking the extra ≈ ${money(r.mean)} puts you ahead without changing anything else.`
+        + (soon.length > 1 ? ` Also: ${soon.slice(1).map(o => `${o.x.label} (${o.j.name})`).join(', ')}.` : ''),
+      open: 'income',
+    });
+  } else if (extras.length) {
+    const e = extras[0];
+    F.push({ cat: 'income', icon: 'pay', tone: 'info', title: `Next extra payday: ${monthYear(e.x.date)}`, target: '≈ ' + money(O.rhythm[e.ji].mean), when: e.x.label, text: `${e.j.name} pays ${e.x.counts[e.ji]} times that month. Plan to bank it.`, open: 'income' });
+  }
+  // 3. income vs your Mid month
+  if (M.sc.mid) {
+    const low = [...next].sort((a, b) => a.income - b.income)[0];
+    if (low.income < M.sc.mid && O.perHour) {
+      const hrs = Math.ceil((M.sc.mid - low.income) / O.perHour);
+      F.push({
+        cat: 'income', icon: 'income', tone: 'mid', title: `${low.label}: about ${hrs} more hours reaches your Mid month`, target: `+${hrs} hrs`, when: low.label,
+        text: `Expected ${money(low.income)} against your Mid month of ${money(M.sc.mid)}, at ${money(O.perHour, true)}/hr take-home.`, open: 'income',
+      });
+    } else {
+      F.push({
+        cat: 'income', icon: 'income', tone: 'good', title: `On pace for your Mid month through ${last}`, target: money(M.sc.mid), when: `Through ${last}`,
+        text: `Expected ${next.map(x => `${x.label} ${money(x.income)}`).join(' · ')}.`, open: 'income',
+      });
+    }
+  }
+  // 4. card balances when statements close
+  const open = M.cards.filter(c => c.current);
+  const lim = sum(open.map(c => (c.ahead[0]?.limit ?? c.current.limit) || 0));
+  if (lim > 0) {
+    const cap = lim * 0.1, nxt = open.map(c => c.ahead[0]).filter(Boolean), nb = sum(nxt.map(s => s.balance || 0));
+    const per = open.filter(c => !c.isNew).map(c => {
+      const g = c.goalUtil ?? 0.1, l = c.ahead[0]?.limit ?? c.current.limit;
+      return `${c.name.replace(/\s+credit$/i, '')} ${g > 0 ? `under ${money(l * g, l * g < 100)}` : '$0'}`;
+    });
+    F.push({
+      cat: 'credit', icon: 'card', tone: nb <= cap ? 'good' : 'mid',
+      title: `Keep statement balances under ${money(cap)} in total`, target: money(cap), when: 'Each close',
+      text: `That's 10% of your ${money(lim)} in limits. Your goals: ${per.join(', ')}. Next statements ${nxt.some(s => s.planned) ? 'planned' : 'expected'} at ${money(nb)} (${pct(nb / lim, 1)}).`,
+      open: 'score',
+    });
+  }
+  // 5. the credit score
+  if (M.fico.last) {
+    const f = M.fico, endKey = next[next.length - 1].year * 12 + next[next.length - 1].m;
+    const at = f.forecast.filter(x => x.key <= endKey).pop() || f.forecast[0];
+    if (at) {
+      const to800 = 800 - f.last.score;
+      F.push({
+        cat: 'score', icon: 'score', tone: 'info',
+        title: `Credit score: ${Math.round(at.low)}\u2060–\u2060${Math.round(at.high)} by ${monthName(at.m)}`, target: String(Math.round(at.high)), when: monthName(at.m),
+        text: to800 > 0 ? `${to800} points from 800 (Exceptional). Low balances when statements close and paying in full move it most.` : 'Already Exceptional. Keep balances low to hold it.',
+        open: 'score',
+      });
+    }
+  }
+  // 6. a future plan (e.g. moving) tried against the coming months
+  if (M.future > 0) {
+    const name = M.futureGroups.map(x => x.name).join(' & '), fits = next.filter(x => x.left - M.future >= 0);
+    F.push({
+      cat: 'bills', icon: 'home', tone: fits.length === next.length ? 'good' : fits.length ? 'mid' : 'bad',
+      title: `${name} plan: ${fits.length} of the next ${next.length} months cover it`, target: money(M.future), when: `Through ${last}`,
+      text: `It adds ${money(M.future)} a month. After it: ${next.map(x => `${x.label} ${signed(x.left - M.future)}`).join(' · ')}. Setting that amount aside now is a test run.`,
+      open: 'bills',
+    });
+  }
+  return F;
 }
 
 /* ---------- home-screen predictions ---------- */

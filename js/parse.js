@@ -166,10 +166,15 @@ export function parseStatements(rows, today = new Date()) {
     const limit = num(r[1]), purchases = num(r[2]), payments = num(r[3]), balance = num(r[4]);
     if (limit == null && balance == null) continue;
     const date = new Date(c.year, month, day || 28);
+    // use the sheet's own Available and Utilization; work them out only when a cell is blank or impossible
+    const calcAvail = limit != null && balance != null ? Math.max(0, r2(limit - balance)) : null;
+    const sheetAvail = num(r[5]), sheetUtil = num(r[6]);
+    const availOk = sheetAvail != null && (limit == null || sheetAvail <= limit + 0.005);
     c.statements.push({
       label: clean(r[0]), month, day, date, limit, purchases, payments, balance,
-      available: limit != null && balance != null ? Math.max(0, r2(limit - balance)) : num(r[5]),
-      util: limit > 0 && balance != null ? balance / limit : num(r[6]),
+      available: availOk ? sheetAvail : calcAvail,
+      availNote: sheetAvail != null && !availOk ? `Your sheet says ${sheetAvail} available, more than the ${limit} limit` : null,
+      util: sheetUtil != null ? sheetUtil : limit > 0 && balance != null ? balance / limit : null,
       fico: parseFico(r[7]),
       projected: !day || date > today,
     });

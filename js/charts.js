@@ -40,6 +40,7 @@ function barPath(x, y0, y1, w, r) {
  * o.fmt    axis label formatter           o.read(col, i) -> readout text
  * o.hint   readout before anything is tapped
  * o.zero   start the axis at zero (bars do anyway)
+ * o.split  index of the first projected column: draws a faint “Ahead” divider
  */
 export function chart(o) {
   const cols = o.cols, n = cols.length;
@@ -77,6 +78,10 @@ export function chart(o) {
     if (b1 > b0) s += `<rect class="hc-band" x="${L}" y="${f(b0)}" width="${pw}" height="${f(b1 - b0)}"/>`;
   }
   s += `<rect class="hc-sel off" x="${L}" y="${T}" width="${f(cw)}" height="${ph}" rx="3"/>`;
+  if (o.split > 0 && o.split < n) {
+    const x = f(L + cw * o.split);
+    s += `<line class="hc-split" x1="${x}" x2="${x}" y1="${T}" y2="${T + ph}"/><text class="hc-ax hc-ahead" x="${f(+x + 4)}" y="${T + 8}">Ahead</text>`;
+  }
   if (o.goal) {
     const y = f(Y(o.goal.v));
     s += `<line class="hc-goal" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/>`;

@@ -338,3 +338,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
   .card,.track,.seg-ind,.pages,.panel-inner,.p-content{transition-duration:.01ms!important}
 }
 @media (min-width:600px){ .app{padding-top:36px} }
+
+/* where the projection starts */
+.hc-split{stroke:var(--muted);stroke-width:1;stroke-dasharray:2 3;opacity:.45}
+.hc-ahead{font-size:9.5px;opacity:.8}
+.r-focus .r-v{max-width:34%}
+.r-focus .r-v small{white-space:nowrap}
