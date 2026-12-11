@@ -1,0 +1,223 @@
+/* Stack: boot, the home screen, settings. */
+import { parsePlanner } from './parse.js';
+import { build, CAT, scoreBand } from './model.js';
+import { demoSheets } from './demo.js';
+import { Deck } from './deck.js';
+import { walletCards, face } from './cards.js';
+import { openPanel, closePanel, isOpen } from './panel.js';
+import { spark } from './charts.js';
+import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt } from './format.js';
+import { I } from './icons.js';
+import * as sync from './sync.js';
+
+const $ = s => document.querySelector(s);
+const VERSION = '1.0.0';
+const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '' };
+
+const deck = new Deck($('#deck'), {
+  onOpen: (card, el) => openPanel(card, el, state.M),
+  onChange: (frontIdx, order) => paintDots(frontIdx),
+});
+
+/* ---------------- data ---------------- */
+function load(raw, source, syncedAt) {
+  const today = new Date();
+  let p;
+  try { p = parsePlanner(raw, { today }); } catch (e) { console.error(e); toast('Couldn’t read that sheet’s layout.'); return false; }
+  if (!p.jobs.length && !p.cards.length && !p.bills.groups.length) {
+    toast('That sheet doesn’t look like the planner: no Bills, Statements or Paystubs tabs found.');
+    return false;
+  }
+  if (isOpen()) closePanel(true);
+  state.M = build(p, today);
+  state.source = source;
+  state.syncedAt = syncedAt;
+  state.title = raw.title || p.title;
+  render();
+  return true;
+}
+
+async function refresh({ manual = false } = {}) {
+  const conf = sync.getConf();
+  if (!conf) { if (manual) openSettings(); return; }
+  if (state.busy) return;
+  state.busy = true;
+  paintSync();
+  try {
+    const raw = await sync.pull(conf);
+    const at = sync.setCache(raw);
+    state.error = '';
+    if (load(raw, 'sheet', at) && manual) toast(`Synced with ${raw.title}`);
+  } catch (e) {
+    state.error = e.message;
+    if (manual || state.source !== 'sheet') toast(e.message);
+  } finally {
+    state.busy = false;
+    paintSync();
+  }
+}
+
+/* ---------------- home ---------------- */
+function render() {
+  const M = state.M;
+  state.cards = walletCards(M);
+  deck.set(state.cards, c => face(c, M));
+  paintDots(deck.order[0]);
+  $('#home').innerHTML = homeHTML(M);
+  paintSync();
+}
+
+function paintDots(front) {
+  const box = $('#dots');
+  if (!state.cards.length) return;
+  if (box.children.length !== state.cards.length) {
+    box.innerHTML = state.cards.map((c, i) => `<button type="button" role="tab" data-ci="${i}" aria-label="${esc(c.title)}"></button>`).join('');
+  }
+  [...box.children].forEach((b, i) => { b.classList.toggle('on', i === front); b.setAttribute('aria-selected', i === front); });
+}
+
+function tile({ cat, name, val, unit, line, tone = 'flat', sp, open }) {
+  return `<button class="tile" style="--hc:${CAT[cat]}" data-open="${open}" type="button">
+    <span class="tl-name">${esc(name)}<i>›</i></span>
+    <span class="tl-val"><b>${val}</b><span>${esc(unit)}</span></span>
+    <span class="tl-line t-${tone}">${esc(line)}</span>${sp}</button>`;
+}
+
+function homeHTML(M) {
+  const shown = M.months.filter(m => !m.future);
+  const lefts = shown.map(m => (m.total > 0 ? m.total - M.billsMonthly : null));
+  let h = '';
+  if (state.source === 'demo') {
+    h += `<button class="connect" type="button" data-settings>
+      <span class="cn-ic">${I.sheet}</span>
+      <span class="cn-t"><b>You’re looking at demo data</b><span>Connect your Google Sheet planner to see your own numbers.</span></span>
+      <span class="cn-go">${I.chev}</span></button>`;
+  }
+  h += `<div class="tiles">`
+    + tile({ cat: 'income', name: 'Take-home', val: money(M.avgMonth), unit: '/mo', line: M.trend != null ? `${M.trend >= 0 ? '▲' : '▼'} ${money(Math.abs(M.trend))} vs before` : 'last 6 months', tone: M.trend >= 0 ? 'up' : 'down', sp: spark(shown.map(m => m.total || null), { bars: true }), open: 'income' })
+    + tile({ cat: 'bills', name: 'Bills', val: money(M.billsMonthly), unit: '/mo', line: M.sc.mid ? `${Math.round((M.billsMonthly / M.sc.mid) * 100)}% of a Mid month` : '', sp: spark(M.bills.groups.filter(g => !g.future).flatMap(g => g.items.map(i => i.amount)).sort((a, b) => b - a), { bars: true }), open: 'bills' })
+    + tile({ cat: 'flow', name: 'Left over', val: signed(M.left.mid), unit: '/mo', line: `${signed(M.left.mid * 12)} a year`, tone: M.left.mid >= 0 ? 'up' : 'down', sp: spark(lefts, { bars: true }), open: 'flow' })
+    + (M.fico.last ? tile({ cat: 'score', name: 'Credit score', val: String(M.fico.last.score), unit: scoreBand(M.fico.last.score), line: `${signedInt(M.fico.delta)} last month`, tone: M.fico.delta >= 0 ? 'up' : 'down', sp: spark(M.fico.actual.map(x => x.score)), open: 'score' }) : '')
+    + `</div>`;
+
+  if (M.paydays.length) {
+    h += `<div class="block"><h2>Next paydays</h2><div class="rows">${M.paydays.slice(0, 3).map(p => `
+      <div class="r"><span class="r-ic" style="--hc:${CAT.income}">${I.pay}</span>
+      <span class="r-t"><b>${weekday(p.date)}, ${dateShort(p.date)}</b><span>${esc(p.job)}${p.listed ? '' : ' · estimated'}</span></span>
+      <span class="r-v"><b>${p.listed ? '' : '≈ '}${money(p.amount)}</b></span></div>`).join('')}</div></div>`;
+  }
+  h += `<div class="block"><h2>Predictions</h2><div class="rows">${M.insights.map(x => `
+    <button class="r r-btn" type="button" data-open="${x.open}"><span class="r-ic" style="--hc:${CAT[x.cat]}">${I[x.icon]}</span>
+    <span class="r-t"><b>${esc(x.title)}</b><span>${esc(x.text)}</span></span><span class="r-go">${I.chev}</span></button>`).join('')}</div></div>`;
+  h += `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
+  return h;
+}
+
+function openById(id) {
+  const ci = state.cards.findIndex(c => c.id === id);
+  if (ci < 0) return;
+  const p = deck.order.indexOf(ci);
+  const go = () => openPanel(state.cards[ci], deck.els[ci], state.M);
+  if (p === 0) return go();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  deck.bringToFront(p).then(go);
+}
+
+function paintSync() {
+  const dot = $('#syncDot'), btn = $('#syncBtn');
+  dot.className = 'dot ' + (state.busy ? 'busy' : state.error && state.source !== 'sheet' ? 'err' : state.source === 'sheet' ? (state.error ? 'warn' : 'ok') : 'demo');
+  btn.classList.toggle('spin', state.busy);
+  btn.setAttribute('aria-label', state.source === 'sheet' ? `Sync now. Last synced ${ago(state.syncedAt)}` : 'Connect your Google Sheet');
+}
+
+/* ---------------- settings ---------------- */
+function openSettings() {
+  const wrap = $('#sheetWrap');
+  const conf = sync.getConf();
+  wrap.innerHTML = `<div class="sheet-scrim" data-dismiss></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="Google Sheet">
+      <div class="grab"></div>
+      <div class="st-head"><h3>Google Sheet</h3><button class="p-btn" data-dismiss type="button" aria-label="Close">${I.close}</button></div>
+      <p class="st-status">${state.source === 'sheet'
+        ? `${I.good}<span>Connected to <b>${esc(state.title)}</b> · synced ${ago(state.syncedAt)}</span>`
+        : `${I.info}<span>Showing demo data. Connect your planner to see your own.</span>`}</p>
+      ${state.error ? `<p class="st-err">${I.bad}<span>${esc(state.error)}</span></p>` : ''}
+      <label class="field"><span>Web app URL</span><input id="fUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conf?.url || '')}"></label>
+      <label class="field"><span>Key</span><input id="fKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The KEY you set in the script" value="${esc(conf?.key || '')}"></label>
+      <button class="btn" id="fGo" type="button">${conf ? 'Save & sync' : 'Connect'}</button>
+      ${conf ? `<button class="btn ghost" id="fOff" type="button">Disconnect & show demo</button>` : ''}
+      <div class="st-sec">How to connect</div>
+      <ol class="steps">
+        <li>On a computer, open your planner in Google Sheets → <b>Extensions → Apps Script</b>.</li>
+        <li>Replace the code with Stack’s bridge script <button class="link" id="fCopy" type="button">${I.copy}Copy script</button> and change <code>KEY</code> to a passphrase only you know.</li>
+        <li><b>Deploy → New deployment → Web app</b>. Execute as <b>Me</b>, who has access <b>Anyone</b>. Deploy and allow access.</li>
+        <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) and paste it here with your key.</li>
+      </ol>
+      <p class="st-fine">The script only reads your sheet. Your link, key and numbers stay on this phone. They’re never part of the app’s code or its GitHub repository. Edit the sheet any time; Stack picks up changes when you open it or tap sync.</p>
+    </div>`;
+  wrap.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
+  const close = () => { wrap.classList.remove('open'); setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; }, 380); };
+  wrap.querySelectorAll('[data-dismiss]').forEach(b => (b.onclick = close));
+  $('#fGo').onclick = async () => {
+    const url = $('#fUrl').value.trim(), key = $('#fKey').value;
+    const bad = sync.checkUrl(url);
+    if (bad) return toast(bad);
+    if (!key) return toast('Enter the KEY you set in the Apps Script.');
+    const btn = $('#fGo');
+    btn.disabled = true; btn.textContent = 'Connecting…';
+    try {
+      const raw = await sync.pull({ url, key });
+      sync.setConf({ url, key });
+      const at = sync.setCache(raw);
+      state.error = '';
+      if (load(raw, 'sheet', at)) { close(); toast(`Connected to ${raw.title}`); }
+    } catch (e) {
+      toast(e.message);
+    } finally { btn.disabled = false; btn.textContent = sync.getConf() ? 'Save & sync' : 'Connect'; }
+  };
+  const off = $('#fOff');
+  if (off) off.onclick = () => { sync.clearConf(); state.error = ''; load(demoSheets(new Date()), 'demo', null); close(); toast('Disconnected. Your sheet wasn’t changed.'); };
+  // fetch first, so the copy happens right on the tap (iOS only allows clipboard writes then)
+  let script = '';
+  fetch('apps-script/Code.gs', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => (script = t)).catch(() => {});
+  $('#fCopy').onclick = () => {
+    if (!script) return toast('Couldn’t load the script. Open apps-script/Code.gs in the GitHub repo instead.');
+    navigator.clipboard.writeText(script).then(() => toast('Bridge script copied'), () => toast('Couldn’t copy. Open apps-script/Code.gs in the GitHub repo instead.'));
+  };
+}
+
+let toastT;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+/* ---------------- wiring ---------------- */
+$('#today').textContent = longToday();
+$('#syncBtn').innerHTML = I.sync + '<i class="dot" id="syncDot"></i>';
+$('#setBtn').innerHTML = I.gear;
+$('#shuffleBtn').insertAdjacentHTML('afterbegin', I.shuffle);
+$('#syncBtn').onclick = () => (sync.getConf() ? refresh({ manual: true }) : openSettings());
+$('#setBtn').onclick = openSettings;
+$('#shuffleBtn').onclick = () => deck.shuffle();
+$('#dots').onclick = e => { const b = e.target.closest('[data-ci]'); if (b) deck.goTo(+b.dataset.ci); };
+$('#home').addEventListener('click', e => {
+  if (e.target.closest('[data-settings]')) return openSettings();
+  const o = e.target.closest('[data-open]');
+  if (o) openById(o.dataset.open);
+});
+const hint = $('#hint');
+if (localStorage.getItem('stack.hinted')) hint.remove();
+else $('#deck').addEventListener('pointerdown', () => { localStorage.setItem('stack.hinted', '1'); hint.classList.add('gone'); }, { once: true });
+
+const conf = sync.getConf(), cache = sync.getCache();
+if (conf && cache && load(cache.raw, 'sheet', cache.at)) refresh();
+else { load(demoSheets(new Date()), 'demo', null); if (conf) refresh(); }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && sync.getConf() && Date.now() - (state.syncedAt || 0) > 5 * 60e3) refresh();
+});

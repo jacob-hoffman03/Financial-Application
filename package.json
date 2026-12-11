@@ -1,0 +1,12 @@
+{
+  "name": "financial-application",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Stack: a phone-first wallet for your finances, synced from your Google Sheet planner.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/",
+    "icons": "node tools/make-icons.mjs",
+    "serve": "python3 -m http.server 5173"
+  }
+}

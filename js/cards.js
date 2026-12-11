@@ -1,0 +1,66 @@
+/* The cards in the wallet and what's printed on their faces. */
+import { money, signed, pct, esc, signedInt } from './format.js';
+import { spark } from './charts.js';
+import { I } from './icons.js';
+import { scoreBand } from './model.js';
+
+const CREDIT_THEMES = ['titanium', 'midnight', 'rose', 'graphite'];
+const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+export function walletCards(M) {
+  const out = [{ id: 'flow', kind: 'flow', theme: 'obsidian', title: 'Monthly Flow' }];
+  if (M.jobs.length) out.push({ id: 'income', kind: 'income', theme: 'emerald', title: 'Income' });
+  if (M.bills.groups.length) out.push({ id: 'bills', kind: 'bills', theme: 'ember', title: 'Bills' });
+  if (M.fico.last) out.push({ id: 'score', kind: 'score', theme: 'aurora', title: 'Credit Score' });
+  M.cards.forEach((c, i) => out.push({ id: 'cc-' + slug(c.name), kind: 'credit', theme: CREDIT_THEMES[i % CREDIT_THEMES.length], title: c.name, card: c }));
+  return out;
+}
+
+const mark = `<span class="cf-logo" aria-hidden="true"><i></i><i></i><i></i></span>`;
+
+export function face(card, M) {
+  const top = (name, right = mark) => `<div class="cf-top"><span class="cf-name">${esc(name)}</span>${right}</div>`;
+  const shown = M.months.filter(m => !m.future);
+  switch (card.kind) {
+    case 'flow': {
+      const lefts = shown.map(m => (m.total > 0 ? m.total - M.billsMonthly : null));
+      return `<div class="cf">${top('Monthly Flow')}
+        <div class="cf-spark">${spark(lefts, { bars: true, cls: 'cf-sp' })}</div>
+        <div class="cf-mid"><div class="cf-label">Left over each month</div>
+        <div class="cf-value">${signed(M.left.mid)}</div>
+        <div class="cf-sub"><span>${money(M.sc.mid)} in</span><span>${money(M.billsMonthly)} out</span></div></div></div>`;
+    }
+    case 'income': {
+      return `<div class="cf">${top('Income ' + M.year)}
+        <div class="cf-spark">${spark(shown.map(m => m.total || null), { cls: 'cf-sp' })}</div>
+        <div class="cf-mid"><div class="cf-label">Take-home this year</div>
+        <div class="cf-value">${money(M.ytd.takeHome)}</div>
+        <div class="cf-sub"><span>${money(M.ytd.gross)} gross</span><span>${M.jobs.length} job${M.jobs.length === 1 ? '' : 's'}</span></div></div></div>`;
+    }
+    case 'bills': {
+      const g = M.bills.groups.filter(x => !x.future).sort((a, b) => b.total - a.total).slice(0, 2);
+      return `<div class="cf">${top('Bills')}
+        <div class="cf-mid"><div class="cf-label">Every month</div>
+        <div class="cf-value">${money(M.billsMonthly)}<small>/mo</small></div>
+        <div class="cf-sub">${g.map(x => `<span>${esc(x.name)} ${money(x.total)}</span>`).join('')}</div></div></div>`;
+    }
+    case 'score': {
+      const f = M.fico;
+      return `<div class="cf">${top('Credit Score')}
+        <div class="cf-spark">${spark(f.actual.map(x => x.score), { cls: 'cf-sp' })}</div>
+        <div class="cf-mid"><div class="cf-label">${esc(scoreBand(f.last.score))}</div>
+        <div class="cf-value">${f.last.score}</div>
+        <div class="cf-sub"><span>${signedInt(f.delta)} last month</span><span>Next ${Math.round(f.forecast[0].low)}–${Math.round(f.forecast[0].high)}</span></div></div></div>`;
+    }
+    case 'credit': {
+      const c = card.card, cur = c.current;
+      const bal = cur ? cur.balance : 0;
+      return `<div class="cf cf-credit">${top(c.name, `<span class="cf-nfc">${I.contactless}</span>`)}
+        <div class="chip" aria-hidden="true"></div>
+        <div class="cf-mid"><div class="cf-label">${c.isNew ? 'New card · first statement' : 'Balance · ' + esc(cur.label)}</div>
+        <div class="cf-value">${money(bal, true)}</div>
+        <div class="cf-sub"><span>${cur ? pct(cur.util, 1) + ' used' : ''}</span><span>${cur ? money(cur.limit) + ' limit' : ''}</span></div></div></div>`;
+    }
+  }
+  return '';
+}
