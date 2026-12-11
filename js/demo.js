@@ -2,7 +2,7 @@
    Paystubs), so the app shows something before a sheet is connected and the parser is tested on
    the same shapes it reads in real life. Every name and number here is invented. Built around
    today's date so the demo never goes stale. */
-import { MONTHS } from './format.js';
+import { MONTHS } from './format.js?v=1.4.0';
 
 const fm = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const m2 = n => Math.round(n * 100) / 100;

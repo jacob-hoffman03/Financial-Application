@@ -1,8 +1,9 @@
 # Stack: Financial Application
 
 A wallet for your money. Your finances live on cards in a leather wallet: swipe the top card to
-shuffle it to the back, tap a peeking card to pull it forward, or hit **Shuffle**. Tap the front
-card and it lifts out into its planner: charts, goals and forecasts for that card.
+shuffle it to the back, tap a peeking card to pull it forward, or open **Library** to see every card
+at once, two to a row. Tap a card and it lifts out into its planner, in three tabs: **Past** (what
+really happened), **Now** (where things stand) and **Ahead** (what to expect).
 
 Built for iPhone: open it in Safari, **Share → Add to Home Screen**, and it runs full-screen like an
 app. It reads your own **Google Sheet** planner, so when you update the sheet, Stack updates too.
@@ -11,13 +12,16 @@ app. It reads your own **Google Sheet** planner, so when you update the sheet, S
 
 ## The cards
 
-| Card | Overview | Goals | Forecast |
+| Card | Past | Now | Ahead |
 |---|---|---|---|
-| **Monthly Flow** | What's left after bills, month by month | Save rate, emergency fund, future plans | Next 12 months at Low / Mid / High |
-| **Income** | Take-home by job, paycheck ranges, where gross goes | Reach your Mid month | Next 12 months, upcoming paydays |
-| **Bills** | Monthly bills by group, what pays for each | Bills under half of take-home | Next 12 months with your "Future Use" plans |
-| **Credit Score** | FICO by month against the band | Reach 800 | Next six months |
-| **Each credit card** | Purchases by statement, utilization | Utilization goal, paid-in-full streak | Next statement |
+| **Monthly Flow** | Plan vs what your accounts really kept, month by month | This month, savings goal, Low / Mid / High | 3, 6 or 12 months of left-over |
+| **Income** | Take-home by month, year by year (W-2s, paystubs, bank deposits) | This month, next paydays, your real Low / Mid / High | 3, 6 or 12 months from your pay rhythm |
+| **Bills** | What went on your cards, every month you have | Bills by group | Next 12 months with "Future Use" plans |
+| **Credit Score** | FICO by month | Score, utilization, what moves it | Next six months |
+| **Accounts** *(history sheet)* | Cash since your first statement, year by year, the car loan | Checking, savings, certificate, emergency fund | Cash ahead (your plan × what you really keep), loan payoff |
+| **Each credit card** | Every statement, interest paid, paid-in-full streak | Balance and utilization | Next statements, planned or estimated |
+
+Past charts have **6M · 1Y · 2Y · All** buttons, and Ahead charts **3M · 6M · 1Y**.
 
 Every chart follows the same style as the Health heart-rate chart in the nutrition app: one color
 per chart, faint gridlines, range capsules with a dot for the average, hollow marks for anything
@@ -54,6 +58,10 @@ Stack finds tabs by name and reads the rows the way your planner lays them out:
   `OT ($25.50/hr)` rates, then a row per paycheck.
 - **Goals** *(optional)*: `Goal | Target | Saved | Date` rows become extra goal cards.
 
+An optional second sheet, the **history sheet**, adds years of past statements: tabs named
+`History · …` (Credit cards, Bank accounts, Loans & certificates, Paystubs, Summary, Deposits), read
+by their header row. It connects in Settings with its own copy of the bridge script.
+
 Blank or merged cells, extra tabs and tab order don't matter.
 
 ## Privacy
@@ -73,6 +81,7 @@ No build step: plain HTML, CSS and JavaScript modules.
 ```bash
 npm run serve        # http://localhost:5173
 npm test             # parser and model tests on the demo data
+npm run bump -- 1.4.0  # set the version on index.html and every module import (cache-busting)
 npm run icons        # redraw icons/*.png
 ```
 

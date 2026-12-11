@@ -1,17 +1,17 @@
 /* Stack: boot, the home screen, settings. */
-import { parsePlanner } from './parse.js';
-import { build, CAT, scoreBand, AHEAD } from './model.js';
-import { demoSheets } from './demo.js';
-import { Deck } from './deck.js';
-import { walletCards, face } from './cards.js';
-import { openPanel, isOpen } from './panel.js';
-import { spark, chart, key } from './charts.js';
-import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js';
-import { I } from './icons.js';
-import * as sync from './sync.js';
+import { parsePlanner } from './parse.js?v=1.4.0';
+import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.4.0';
+import { demoSheets } from './demo.js?v=1.4.0';
+import { Deck } from './deck.js?v=1.4.0';
+import { walletCards, face } from './cards.js?v=1.4.0';
+import { openPanel, isOpen } from './panel.js?v=1.4.0';
+import { spark, chart, key } from './charts.js?v=1.4.0';
+import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.4.0';
+import { I } from './icons.js?v=1.4.0';
+import * as sync from './sync.js?v=1.4.0';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '' };
 
 const deck = new Deck($('#deck'), {
@@ -72,6 +72,7 @@ function render() {
   deck.set(state.cards, c => face(c, M));
   paintDots(deck.order[0]);
   $('#home').innerHTML = homeHTML(M);
+  if (!$('#libWrap').hidden) { closeLibrary(); }
   const slot = $('#outlookSlot');
   if (slot) slot.replaceWith(outlookChart(M));
   paintSync();
@@ -108,10 +109,24 @@ function homeHTML(M) {
   h += `<div class="tiles">`
     + tile({ cat: 'income', name: 'Take-home', val: money(M.avgMonth), unit: '/mo', line: M.trend != null ? `${M.trend >= 0 ? '▲' : '▼'} ${money(Math.abs(M.trend))} vs before` : 'last 6 months', tone: M.trend >= 0 ? 'up' : 'down', sp: spark(shown.map(m => m.total || null), { bars: true }), open: 'income' })
     + tile({ cat: 'bills', name: 'Bills', val: money(M.billsMonthly), unit: '/mo', line: M.sc.mid ? `${Math.round((M.billsMonthly / M.sc.mid) * 100)}% of a Mid month` : '', sp: spark(M.bills.groups.filter(g => !g.future).flatMap(g => g.items.map(i => i.amount)).sort((a, b) => b - a), { bars: true }), open: 'bills' })
-    + tile({ cat: 'flow', name: 'Left over', val: signed(M.left.mid), unit: '/mo', line: `${signed(M.left.mid * 12)} a year`, tone: M.left.mid >= 0 ? 'up' : 'down', sp: spark(lefts, { bars: true }), open: 'flow' })
+    + (M.accounts
+      ? tile({ cat: 'cash', name: 'Cash', val: money(M.accounts.cash), unit: '', line: M.accounts.months != null ? `${M.accounts.months.toFixed(1)} months of bills` : monthYear(M.accounts.asOf), tone: M.accounts.months >= 6 ? 'up' : 'down', sp: spark(M.accounts.series.slice(-12).map(m => m.total)), open: 'accounts' })
+      : tile({ cat: 'flow', name: 'Left over', val: signed(M.left.mid), unit: '/mo', line: `${signed(M.left.mid * 12)} a year`, tone: M.left.mid >= 0 ? 'up' : 'down', sp: spark(lefts, { bars: true }), open: 'flow' }))
     + (M.fico.last ? tile({ cat: 'score', name: 'Credit score', val: String(M.fico.last.score), unit: scoreBand(M.fico.last.score), line: `${signedInt(M.fico.delta)} last month`, tone: M.fico.delta >= 0 ? 'up' : 'down', sp: spark(M.fico.actual.map(x => x.score)), open: 'score' }) : '')
     + `</div>`;
 
+  // this month: where it stands, where it should land
+  const T = M.thisMonth;
+  if (T) {
+    const p = T.income ? Math.max(0, Math.min(1, T.sofar / T.income)) : 0;
+    h += `<div class="block"><h2>${esc(T.date.toLocaleString('en-US', { month: 'long' }))}</h2>
+      <button class="hc hc-btn" style="--hc:${CAT.flow}" type="button" data-open="flow">
+        <span class="hc-eyebrow"><i>${I.flow}</i>Should end</span>
+        <div class="hc-big"><b>${signed(T.left)}</b><span>after bills</span></div>
+        <div class="tm-bar"><i style="--p:${p.toFixed(3)}"></i></div>
+        <div class="hc-biglbl">${money(T.sofar)} in so far of about ${money(T.income)} · ${money(T.bills)} in bills</div>
+      </button></div>`;
+  }
   if (M.paydays.length) {
     h += `<div class="block"><h2>Next paydays</h2><div class="rows">${M.paydays.slice(0, 3).map(p => `
       <div class="r"><span class="r-ic" style="--hc:${CAT.income}">${I.pay}</span>
@@ -125,21 +140,19 @@ function homeHTML(M) {
       <div class="hc" style="--hc:${CAT.flow}">
         <span class="hc-eyebrow"><i>${I.trend}</i>After bills, ${next[0].label}–${next[next.length - 1].label}</span>
         <div class="hc-big"><b>${signed(tot)}</b><span>expected</span></div>
-        <div class="hc-biglbl">From your pay rhythm and today’s bills. Goal: ${money(goal)} saved by the end of ${monthYear(next[next.length - 1].date)}.</div>
-        <span class="hc-tline t-${tot >= goal ? 'up' : 'down'}">${tot >= goal ? `${signed(tot - goal)} over the goal` : `${money(goal - tot)} short of the goal`}</span>
+        <span class="hc-tline t-${tot >= goal ? 'up' : 'down'}">${tot >= goal ? `${signed(tot - goal)} over your ${money(goal)} goal` : `${money(goal - tot)} short of your ${money(goal)} goal`}</span>
         <div id="outlookSlot"></div>
-        ${key([['sq', 'Left over after bills'], ['proj', 'Expected'], ['goal', 'Savings goal']])}
+        ${key([['sq', 'Left over'], ['proj', 'Expected'], ['goal', 'Savings goal']])}
       </div></div>`;
   }
   if (M.focus?.length) {
-    h += `<div class="block"><h2>Focus on</h2><div class="rows">${M.focus.map(x => `
+    const SHOW = 3, item = x => `
       <button class="r r-btn r-focus" type="button" data-open="${x.open}"><span class="r-ic" style="--hc:${CAT[x.cat]}">${I[x.icon] || I.flag}</span>
       <span class="r-t"><b>${esc(x.title)}</b><span>${esc(x.text)}</span></span>
-      <span class="r-v"><b>${esc(x.target)}</b><small>${esc(x.when)}</small></span></button>`).join('')}</div></div>`;
+      <span class="r-v"><b>${esc(x.target)}</b><small>${esc(x.when)}</small></span></button>`;
+    h += `<div class="block"><h2>Focus on</h2><div class="rows">${M.focus.slice(0, SHOW).map(item).join('')}
+      ${M.focus.length > SHOW ? `<div class="more-box" hidden>${M.focus.slice(SHOW).map(item).join('')}</div><button class="more" type="button" data-more>Show ${M.focus.length - SHOW} more</button>` : ''}</div></div>`;
   }
-  h += `<div class="block"><h2>Predictions</h2><div class="rows">${M.insights.map(x => `
-    <button class="r r-btn" type="button" data-open="${x.open}"><span class="r-ic" style="--hc:${CAT[x.cat]}">${I[x.icon]}</span>
-    <span class="r-t"><b>${esc(x.title)}</b><span>${esc(x.text)}</span></span><span class="r-go">${I.chev}</span></button>`).join('')}</div></div>`;
   h += `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
   return h;
 }
@@ -159,14 +172,53 @@ function outlookChart(M) {
   });
 }
 
-function openById(id) {
-  const ci = state.cards.findIndex(c => c.id === id);
-  if (ci < 0) return;
+function openById(id) { openIndex(state.cards.findIndex(c => c.id === id)); }
+function openIndex(ci) {
+  if (ci < 0 || !state.cards[ci]) return;
   const p = deck.order.indexOf(ci);
   const go = () => openPanel(state.cards[ci], deck.els[ci], state.M, { onClose: applyPending });
   if (p === 0) return go();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   deck.bringToFront(p).then(go);
+}
+
+/* ---------------- library: every card in the wallet, two to a row; tap one to open it ---------------- */
+const LIB_W = 340; // cards are drawn at this width, then scaled to fit a grid cell
+function openLibrary() {
+  const wrap = $('#libWrap'), M = state.M;
+  if (!M) return;
+  wrap.innerHTML = `<div class="lib-bg" data-lib-close></div>
+    <div class="lib" role="dialog" aria-modal="true" aria-label="Library">
+      <div class="lib-head"><div><h2>Library</h2><span>${state.cards.length} cards · tap one to open it</span></div>
+        <button class="p-btn" data-lib-close type="button" aria-label="Close">${I.close}</button></div>
+      <div class="lib-grid">${state.cards.map((c, i) => `
+        <button class="lib-item" type="button" data-ci="${i}" style="--i:${i}" aria-label="Open ${esc(c.title)}">
+          <div class="card lib-card t-${c.theme}" aria-hidden="true">${face(c, M)}<i class="sheen"></i></div>
+        </button>`).join('')}</div>
+    </div>`;
+  wrap.hidden = false;
+  document.documentElement.classList.add('lock');
+  const fit = () => { const it = wrap.querySelector('.lib-item'); if (it) wrap.style.setProperty('--k', (it.clientWidth / LIB_W).toFixed(4)); };
+  fit();
+  state.libFit = fit;
+  window.addEventListener('resize', fit);
+  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
+  wrap.onclick = e => {
+    if (e.target.closest('[data-lib-close]')) return closeLibrary();
+    const it = e.target.closest('[data-ci]');
+    if (it) { const ci = +it.dataset.ci; closeLibrary(); setTimeout(() => openIndex(ci), 160); }
+  };
+  state.libKey = e => { if (e.key === 'Escape') closeLibrary(); };
+  document.addEventListener('keydown', state.libKey);
+  wrap.querySelector('.lib-item')?.focus({ preventScroll: true });
+}
+function closeLibrary() {
+  const wrap = $('#libWrap');
+  if (wrap.hidden) return;
+  wrap.classList.remove('open');
+  window.removeEventListener('resize', state.libFit);
+  document.removeEventListener('keydown', state.libKey);
+  setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; if (!isOpen()) document.documentElement.classList.remove('lock'); }, 260);
 }
 
 /* the demo banner says what's going on: not connected, loading for the first time, or failed */
@@ -265,13 +317,20 @@ function toast(msg) {
 $('#today').textContent = longToday();
 $('#syncBtn').innerHTML = I.sync + '<i class="dot" id="syncDot"></i>';
 $('#setBtn').innerHTML = I.gear;
-$('#shuffleBtn').insertAdjacentHTML('afterbegin', I.shuffle);
+$('#libBtn').insertAdjacentHTML('afterbegin', I.library);
 $('#syncBtn').onclick = () => (sync.getConf() ? refresh({ manual: true }) : openSettings());
 $('#setBtn').onclick = openSettings;
-$('#shuffleBtn').onclick = () => deck.shuffle();
+$('#libBtn').onclick = () => openLibrary();
 $('#dots').onclick = e => { const b = e.target.closest('[data-ci]'); if (b) deck.goTo(+b.dataset.ci); };
 $('#home').addEventListener('click', e => {
   if (e.target.closest('[data-settings]')) return openSettings();
+  const more = e.target.closest('[data-more]');
+  if (more) {
+    const box = more.previousElementSibling, open = box.hidden;
+    box.hidden = !open;
+    more.textContent = open ? 'Show less' : `Show ${box.children.length} more`;
+    return;
+  }
   const o = e.target.closest('[data-open]');
   if (o) openById(o.dataset.open);
 });

@@ -6,7 +6,7 @@
    - "range" columns: a soft capsule from low to high with a solid dot at the average
    - bars with rounded tops, a shaded band for "your usual" or a goal zone, plain lines with dots
    - projected columns are drawn hollow so the future never looks like the past */
-import { esc, short } from './format.js';
+import { esc, short } from './format.js?v=1.4.0';
 
 const W = 320;
 const f = v => (Math.round(v * 10) / 10).toString();
@@ -33,8 +33,8 @@ function barPath(x, y0, y1, w, r) {
 }
 
 /**
- * o.kind   'range' | 'bar' | 'stack' | 'line'
- * o.cols   [{ label, v, lo, hi, a, b, proj }]   (a + b for stacks: a on top, b underneath)
+ * o.kind   'range' | 'bar' | 'stack' | 'line' | 'pair'
+ * o.cols   [{ label, v, lo, hi, a, b, proj }]   (stack: a on top of b; pair: b (light) and a side by side)
  * o.color  category color
  * o.band   [lo, hi] shaded zone          o.goal { v, label } dashed line
  * o.fmt    axis label formatter           o.read(col, i) -> readout text
@@ -49,13 +49,14 @@ export function chart(o) {
   for (const c of cols) {
     if (o.kind === 'range') { if (c.lo != null) vals.push(c.lo); if (c.hi != null) vals.push(c.hi); if (c.v != null) vals.push(c.v); }
     else if (o.kind === 'stack') { if (c.a != null || c.b != null) vals.push((c.a || 0) + (c.b || 0)); }
+    else if (o.kind === 'pair') { if (c.a != null) vals.push(c.a); if (c.b != null) vals.push(c.b); }
     else if (c.v != null) vals.push(c.v);
   }
   if (o.band) vals.push(...o.band);
   if (o.goal) vals.push(o.goal.v);
   if (!vals.length) return emptyChart();
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  const barish = o.kind === 'bar' || o.kind === 'stack';
+  const barish = o.kind === 'bar' || o.kind === 'stack' || o.kind === 'pair';
   if (!barish && !o.zero) {
     const pad = Math.max((hi - lo) * 0.15, Math.abs(hi) * 0.01, o.minPad || 1);
     // padding never pushes an all-positive (or all-negative) chart across zero
@@ -104,6 +105,14 @@ export function chart(o) {
       if (a) g += `<path class="hc-bar" d="${barPath(X(i) - bw / 2, Y(b) - gap, Y(a + b), bw, 3)}"/>`;
       s += g + '</g>';
     });
+  } else if (o.kind === 'pair') {
+    const w = Math.max(1.5, (bw - 2) / 2);
+    cols.forEach((c, i) => {
+      let g = '';
+      if (c.b != null) { const d = barPath(X(i) - w - 1, yb, Y(c.b), w, 2); if (d) g += `<path class="hc-bar2" d="${d}"/>`; }
+      if (c.a != null) { const d = barPath(X(i) + 1, yb, Y(c.a), w, 2); if (d) g += `<path class="hc-bar${c.a < 0 ? ' neg' : ''}" d="${d}"/>`; }
+      if (g) s += `<g class="hc-stk${c.proj ? ' proj' : ''}" style="--i:${k++}">${g}</g>`;
+    });
   } else if (o.kind === 'range') {
     const w = Math.max(2, Math.min(8, bw));
     cols.forEach((c, i) => {
@@ -139,7 +148,7 @@ export function chart(o) {
   const wrap = document.createElement('div');
   wrap.className = 'hc-wrap';
   wrap.style.setProperty('--hc', o.color);
-  wrap.innerHTML = `<div class="hc-read">${esc(o.hint || 'Tap the chart for a month')}</div>${s}`;
+  wrap.innerHTML = `<div class="hc-read">${esc(o.hint || 'Tap the chart for details')}</div>${s}`;
   const read = wrap.firstElementChild, sel = wrap.querySelector('.hc-sel');
   const pick = hit => {
     const i = +hit.dataset.i;
@@ -209,4 +218,25 @@ export function shares(rows, fmt) {
 /* the 2-column stat grid under a chart */
 export function stats(items) {
   return `<div class="hc-stats">${items.map(s => `<div class="hc-stat"><span>${esc(s.l)}</span><b class="${s.cls || ''}">${s.v}</b>${s.s ? `<small>${esc(s.s)}</small>` : ''}</div>`).join('')}</div>`;
+}
+
+/* a chart with a few time spans to pick from, like 6M · 1Y · 2Y · All (past) or 3M · 6M · 1Y (ahead).
+   Only spans that show something different appear; with one span there are no buttons.
+   make(slice) builds the chart for that slice of `list` (the most recent n, or the next n ahead). */
+export function ranged(list, make, { opts = [['6M', 6], ['1Y', 12], ['2Y', 24], ['All', Infinity]], start = '1Y', ahead = false } = {}) {
+  // past: every span shorter than the data, then All. ahead: each span capped at what's there.
+  const spans = ahead
+    ? opts.map(([k, n]) => [k, Math.min(n, list.length)]).filter((x, i, a) => a.findIndex(y => y[1] === x[1]) === i)
+    : [...opts.filter(([, n]) => n < list.length), ['All', list.length]];
+  const wrap = document.createElement('div');
+  wrap.className = 'rg';
+  wrap.innerHTML = (spans.length > 1 ? `<div class="rsw" role="group" aria-label="Time span">${spans.map(([k]) => `<button type="button" data-k="${esc(k)}">${esc(k)}</button>`).join('')}</div>` : '') + '<div class="rg-c"></div>';
+  const show = k => {
+    const sp = spans.find(x => x[0] === k) || spans[spans.length - 1];
+    wrap.querySelector('.rg-c').replaceChildren(make(ahead ? list.slice(0, sp[1]) : list.slice(-sp[1])));
+    wrap.querySelectorAll('.rsw button').forEach(b => { const on = b.dataset.k === sp[0]; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  };
+  wrap.addEventListener('click', e => { const b = e.target.closest('.rsw button'); if (b) show(b.dataset.k); });
+  show(spans.some(x => x[0] === start) ? start : spans[spans.length - 1][0]);
+  return wrap;
 }

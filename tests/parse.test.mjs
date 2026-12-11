@@ -88,7 +88,7 @@ test('an empty or unrelated sheet still builds a model', () => {
   for (const input of [{}, { sheets: [] }, { sheets: [{ name: 'Sheet1', values: [['a', 'b'], ['1', '2']] }] }]) {
     const M = build(parsePlanner(input, { today: TODAY }), TODAY);
     assert.ok(Array.isArray(M.goals));
-    assert.ok(Array.isArray(M.insights));
+    assert.equal(M.thisMonth, null);
   }
 });
 
@@ -106,7 +106,7 @@ test('model: scenarios, forecast, paydays and goals', () => {
   assert.ok(M.util.value >= 0 && M.util.value < 1);
   for (const id of ['save', 'emergency', 'util', 'fico']) assert.ok(M.goals.some(g => g.id === id), id);
   for (const g of M.goals) assert.ok(Number.isFinite(g.progress) && g.progress >= 0, `${g.id} progress ${g.progress}`);
-  assert.ok(M.insights.length > 0);
+  assert.ok(M.focus.length > 0);
 });
 
 // Optional: run against a private export of your own sheet, kept outside the repo.
@@ -219,7 +219,12 @@ test('History sheet: tabs read by header, cash by month, loan payoff, earlier ca
   const A = M.accounts;
   close(A.cash, 1200 + 600 + 1003); close(A.checking, 1200); close(A.certBal, 1003);
   assert.equal(A.series.length, 2); close(A.pace, 2803 - 1500);
-  assert.equal(A.ahead.length, 3);
+  // the forecast runs from the month after the last statement through the outlook's months
+  assert.equal(A.future[0].key, 2026 * 12 + 10);
+  const endA = A.ahead[A.ahead.length - 1], endO = M.outlook.ahead[M.outlook.ahead.length - 1];
+  assert.equal(endA.key, endO.year * 12 + endO.m);
+  assert.ok(A.future.every(x => x.lo <= x.total && x.total <= x.hi));
+  assert.ok(M.thisMonth && M.thisMonth.income >= M.thisMonth.sofar);
   const L = A.loan;
   close(L.balance, 9550); close(L.original, 12000); close(L.paid, 2450); assert.equal(L.payment, 500);
   assert.ok(L.payoff.months >= 20 && L.payoff.months <= 21, String(L.payoff.months));
@@ -235,4 +240,22 @@ test('no history sheet: no Accounts card, emergency goal from left-over pace', (
   assert.equal(M.accounts, null);
   assert.equal(M.history.has, false);
   assert.ok(M.goals.some(g => g.id === 'emergency'));
+});
+
+test('deposits tab: years without a W-2 use what came in from work', () => {
+  const raw = demoSheets(TODAY);
+  const H = (cols, rows) => [cols, ...rows];
+  const p = parsePlanner({ ...raw, sheets: [...raw.sheets,
+    { name: 'History · Summary', values: H(['Section', 'Year', 'What', 'Amount', 'Notes'], [['W-2 wages', '2024', 'Some job W-2', '20,000.00', '']]) },
+    { name: 'History · Deposits', values: H(['Month ending', 'Account', 'Share', 'Deposits in', 'Payroll', 'Cash & checks', 'From your own accounts', 'From family / joint owner', 'Other in', 'Withdrawals', 'Balance check', 'Notes'], [
+      ['2024-03-31', 'Checking', '70', '1,500.00', '1,200.00', '100.00', '200.00', '', '', '1,400.00', 'ok', ''],
+      ['2025-01-31', 'Checking', '70', '1,000.00', '700.00', '50.00', '250.00', '', '', '900.00', 'ok', ''],
+      ['2025-02-28', 'Checking', '70', '900.00', '800.00', '', '', '100.00', '', '850.00', 'ok', ''],
+    ]) },
+  ] }, { today: TODAY });
+  assert.equal(p.history.deposits.length, 3);
+  const M = build(p, TODAY);
+  const y24 = M.yearly.find(y => y.year === 2024), y25 = M.yearly.find(y => y.year === 2025);
+  assert.equal(y24.v, 20000); assert.equal(y24.estimate, false); close(y24.deposited, 1300);
+  close(y25.v, 1550); assert.equal(y25.estimate, true); assert.equal(y25.months, 2);
 });

@@ -84,7 +84,7 @@ export function histDate(v) {
   return null;
 }
 export function parseHistory(sheets) {
-  const out = { cards: [], bank: [], other: [], stubs: [], summary: [] };
+  const out = { cards: [], bank: [], other: [], stubs: [], summary: [], deposits: [] };
   for (const sh of sheets) {
     const rows = (sh.values || []).map(r => r.map(c => String(c ?? '').trim()));
     const hi = rows.findIndex(r => r.filter(Boolean).length >= 3);
@@ -98,7 +98,17 @@ export function parseHistory(sheets) {
       return o;
     });
     const n = v => num(v);
-    if (has('card', 'statement closes')) {
+    if (has('month ending', 'payroll')) {
+      // money coming in, per account per month, split by where it came from
+      for (const r of recs) {
+        const date = histDate(r['month ending']);
+        if (!date) continue;
+        out.deposits.push({
+          date, account: r.account || '', total: n(r['deposits in']) || 0, payroll: n(r.payroll) || 0,
+          cash: n(r['cash & checks']) || 0, own: n(r['from your own accounts']) || 0, family: n(r['from family / joint owner']) || 0, other: n(r['other in']) || 0,
+        });
+      }
+    } else if (has('card', 'statement closes')) {
       for (const r of recs) {
         const date = histDate(r['statement closes']);
         if (!date || !r.card) continue;
@@ -139,8 +149,8 @@ export function parseHistory(sheets) {
       for (const r of recs) if (r.section && /^\d{4}$/.test(r.year)) out.summary.push({ section: r.section, year: +r.year, what: r.what, amount: n(r.amount), notes: r.notes || '' });
     }
   }
-  for (const k of ['cards', 'bank', 'other', 'stubs']) out[k].sort((a, b) => a.date - b.date);
-  out.has = out.cards.length + out.bank.length + out.other.length + out.stubs.length > 0;
+  for (const k of ['cards', 'bank', 'other', 'stubs', 'deposits']) out[k].sort((a, b) => a.date - b.date);
+  out.has = out.cards.length + out.bank.length + out.other.length + out.stubs.length + out.deposits.length > 0;
   return out;
 }
 

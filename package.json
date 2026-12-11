@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node --test tests/",
     "icons": "node tools/make-icons.mjs",
-    "serve": "python3 -m http.server 5173"
+    "serve": "python3 -m http.server 5173",
+    "bump": "node tools/bump.mjs"
   }
 }
