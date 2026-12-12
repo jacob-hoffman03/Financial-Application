@@ -1,5 +1,5 @@
 /* Google Sheet sync. Your planner sheet runs a tiny read-only Apps Script (apps-script/Code.gs)
-   published as a web app; Stack asks it for the sheet's values with your private key. The link
+   published as a web app; Wallet asks it for the sheet's values with your private key. The link
    and key live only in this phone's storage, and the last copy of the sheet is kept here too so
    the app opens instantly and works offline. Nothing is sent anywhere else. */
 

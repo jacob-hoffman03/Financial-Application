@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=2.1.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=2.1.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=2.1.0';
-import { I } from './icons.js?v=2.1.0';
-import { face, creditCards, tipsYtd } from './cards.js?v=2.1.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=3.0.0';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=3.0.0';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=3.0.0';
+import { I } from './icons.js?v=3.0.0';
+import { face, creditCards, tipsYtd } from './cards.js?v=3.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -227,7 +227,7 @@ const worst = (list, f) => list.reduce((a, x) => (a == null || f(x) < f(a) ? x :
 /* ---------------- pages per card: Past · Now · Ahead ---------------- */
 function buildPages(card, M) {
   const b = builder();
-  const fn = { flow: savings, income: incomeTips, bills, score, credit, accounts, creditAll }[card.kind];
+  const fn = { flow: savings, income: incomeTips, pay: incomeTips, bills, score, credit, accounts, creditAll }[card.kind];
   return fn(card, M, b).map(h => b.page(h));
 }
 
@@ -352,7 +352,7 @@ function flow(card, M, b) {
       { l: 'Toughest month', v: signed(K.worst.change), s: monthYear(K.worst.date) },
       { l: 'Beat the plan', v: `${K.beat}<em> of ${K.months.length}</em>`, s: 'months' },
       { l: 'Kept a month', v: signed(K.actual / K.months.length), s: 'on average' },
-    ]) + note('Kept is the change in checking, savings and your certificate. Money moved to an account Stack can’t see shows up as a swing.');
+    ]) + note('Kept is the change in checking, savings and your certificate. Money moved to an account Wallet can’t see shows up as a swing.');
   } else {
     const cols = full.map(m => ({ label: m.label, v: leftOf(m), m }));
     const hi = best(cols, c => c.v), lo = worst(cols, c => c.v);
@@ -655,7 +655,7 @@ function accounts(card, M, b) {
 }
 
 /* a planned row that looks copied from another card's */
-const copiedNote = c => (c.copied ? note(`Its ${c.copied.label} row in your sheet repeats ${c.copied.copiedFrom}'s (${money(c.copied.purchases)} spent, ${money(c.copied.payments)} paid), so Stack leaves it out. Put this card's own plan in that row.`) : '');
+const copiedNote = c => (c.copied ? note(`Its ${c.copied.label} row in your sheet repeats ${c.copied.copiedFrom}'s (${money(c.copied.purchases)} spent, ${money(c.copied.payments)} paid), so Wallet leaves it out. Put this card's own plan in that row.`) : '');
 
 /* ---- a credit card ---- */
 function credit(card, M, b) {

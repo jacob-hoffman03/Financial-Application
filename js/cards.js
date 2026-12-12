@@ -1,20 +1,24 @@
 /* The cards in the wallet and what's printed on their faces. */
-import { money, signed, pct, esc, signedInt } from './format.js?v=2.1.0';
-import { spark } from './charts.js?v=2.1.0';
-import { I } from './icons.js?v=2.1.0';
-import { scoreBand } from './model.js?v=2.1.0';
+import { money, signed, pct, esc, signedInt } from './format.js?v=3.0.0';
+import { spark } from './charts.js?v=3.0.0';
+import { I } from './icons.js?v=3.0.0';
+import { scoreBand } from './model.js?v=3.0.0';
 
 const CREDIT_THEMES = ['titanium', 'midnight', 'rose', 'graphite'];
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/* Four cards, each one combining what belongs together:
-   Savings (save plan + accounts), Income & Tips, Bills & Spending, Credit (score + every card). */
+/* The wallet: one Gross & Net card, then every credit card. */
 export function walletCards(M) {
-  const out = [{ id: 'flow', kind: 'flow', theme: 'obsidian', title: 'Savings' }];
-  if (M.jobs.length) out.push({ id: 'income', kind: 'income', theme: 'emerald', title: 'Income & Tips' });
-  if (M.bills.groups.length) out.push({ id: 'bills', kind: 'bills', theme: 'ember', title: 'Bills & Spending' });
-  if (M.cards.length || M.fico.last) out.push({ id: 'credit', kind: 'creditAll', theme: 'titanium', title: 'Credit' });
-  return out;
+  return [...(M.jobs.length ? [{ id: 'pay', kind: 'pay', theme: 'emerald', title: 'Gross & Net' }] : []), ...creditCards(M)];
+}
+/* the planners Home's dashboards open, by id */
+export function moreCards(M) {
+  return [
+    { id: 'flow', kind: 'flow', theme: 'obsidian', title: 'Savings' },
+    { id: 'pay', kind: 'pay', theme: 'emerald', title: 'Gross & Net' },
+    { id: 'bills', kind: 'bills', theme: 'ember', title: 'Bills & Spending' },
+    { id: 'credit', kind: 'creditAll', theme: 'titanium', title: 'Credit' },
+  ];
 }
 
 /* each credit card, wrapped the way the panel expects one */
@@ -45,6 +49,14 @@ export function face(card, M) {
           : `<div class="cf-mid"><div class="cf-label">Left over each month</div>
         <div class="cf-value">${signed(M.left.mid)}</div>
         <div class="cf-sub"><span>${money(M.sc.mid)} in</span><span>${money(M.billsMonthly)} out</span></div></div></div>`}`;
+    }
+    case 'pay': {
+      const net = M.ytd.takeHome, gross = M.ytd.gross;
+      return `<div class="cf">${top('Gross & Net · ' + M.year)}
+        <div class="cf-spark">${spark(shown.map(m => m.total || null), { cls: 'cf-sp', bars: true })}</div>
+        <div class="cf-mid cf-two"><div><div class="cf-label">Gross</div><div class="cf-value">${money(gross)}</div></div>
+        <div><div class="cf-label">Net</div><div class="cf-value">${money(net)}</div></div></div>
+        <div class="cf-sub"><span>${money(M.ytd.tax)} taxes</span><span>${money(tipsYtd(M))} tips</span><span>${M.jobs.length} job${M.jobs.length === 1 ? '' : 's'}</span></div></div>`;
     }
     case 'income': {
       const tips = tipsYtd(M);

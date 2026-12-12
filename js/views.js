@@ -1,11 +1,11 @@
 /* The three screens behind the tab bar, next to the wallet:
    the year (everything in your sheets, added up and checked), next year month by month, and
    what happens if a job goes away. Each returns one element. */
-import { chart, key, stats, shares } from './charts.js?v=2.1.0';
-import { money, signed, signedInt, pct, esc, monthYear, dateShort, int, MONTHS } from './format.js?v=2.1.0';
-import { CAT } from './model.js?v=2.1.0';
-import { I } from './icons.js?v=2.1.0';
-import { hc, rows, sec, fold, note } from './panel.js?v=2.1.0';
+import { chart, key, stats, shares } from './charts.js?v=3.0.0';
+import { money, signed, signedInt, pct, esc, monthYear, dateShort, int, MONTHS } from './format.js?v=3.0.0';
+import { CAT } from './model.js?v=3.0.0';
+import { I } from './icons.js?v=3.0.0';
+import { hc, rows, sec, fold, note } from './panel.js?v=3.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const r2 = v => Math.round(v * 100) / 100;
@@ -76,7 +76,7 @@ export function yearView(M) {
     }) + note(`Transfers between your own accounts${L.toCert > 0 ? ` and the ${money(L.toCert)} moved into your certificate` : ''} aren’t counted as in or out. Paystubs and cash say you earned ${money(L.earned)} in these months; ${money(L.work)} of pay and cash reached the bank.`)
       + (L.flags.length ? sec('Deposits worth a second look', rows(L.flags.map(f => ({
         icon: f.unexplained ? I.mid : I.info, color: f.unexplained ? 'var(--mid-ink)' : CAT.cash, t: `${f.label} · ${m2(f.amount)}`, s: `${f.account} · ${plain(f.note)}`,
-      }))), L.unexplained > 0 ? `${money(L.unexplained)} came in with no description. If that was your own money coming back from an account Stack can’t see, the same amount of “money out” was a transfer too, not spending.` : 'Large deposits that aren’t pay, cash or a transfer between your accounts') : '')
+      }))), L.unexplained > 0 ? `${money(L.unexplained)} came in with no description. If that was your own money coming back from an account Wallet can’t see, the same amount of “money out” was a transfer too, not spending.` : 'Large deposits that aren’t pay, cash or a transfer between your accounts') : '')
       + fold('Every month', `${L.months.length} months`, tbl(['Month', 'In', 'Out', 'Kept', 'Cash'],
         L.months.map(x => [x.label, money(x.in), money(x.out), tone(x.change), money(x.end)]),
         ['Total', money(L.in), money(L.out), tone(L.change), money(L.end)]))
@@ -191,12 +191,12 @@ export function yearView(M) {
     });
     let s = hc({
       cat: 'flow', icon: 'good', eyebrow: 'Sheet check', big: `${C.ok}<span class="of"> of ${C.total}</span>`, unit: 'totals match',
-      label: 'Stack adds up your rows itself, then compares with the totals your sheets print',
+      label: 'Wallet adds up your rows itself, then compares with the totals your sheets print',
       tline: C.issues.length ? `${C.issues.length} to look at in your sheet` : 'Everything adds up', tone: C.issues.length ? 'down' : 'up',
     });
     if (C.issues.length) s += sec('To fix in your sheet', rows(C.issues.map(c => ({ ...item(c), t: `${c.tab} · ${c.label}` }))));
     s += C.tabs.map(tab => { const list = C.list.filter(c => c.tab === tab), ok = list.filter(c => c.ok).length; return fold(tab, `${ok} of ${list.length}`, rows(list.map(item))); }).join('');
-    s += fold('What Stack reads', `${C.rows.length} tabs`, rows([
+    s += fold('What Wallet reads', `${C.rows.length} tabs`, rows([
       ...C.rows.map(r => ({ t: r.tab, s: r.what, v: int(r.n) })),
       ...C.left.map(x => ({ t: x.what, s: x.why, v: m2(x.amount) })),
     ]));
