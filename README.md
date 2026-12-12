@@ -1,25 +1,26 @@
 # Stack: Financial Application
 
-A wallet for your money. Your finances live on cards in a leather wallet: swipe the top card to
-shuffle it to the back, tap a peeking card to pull it forward, or open **Library** to see every card
-at once, two to a row. Tap a card and it lifts out into its planner, in three tabs: **Past** (what
-really happened), **Now** (where things stand) and **Ahead** (what to expect).
+A savings HUD for your money. **Home** is one thing: how much you've saved this month, drawn as
+rings the way a calorie tracker draws a day, with small panels for what feeds it (pay, tips,
+spending, your next move). Your cards live in the **Wallet**: swipe the top card to shuffle it,
+tap one and it lifts out into its planner, in three tabs: **Past**, **Now** and **Ahead**.
 
 Built for iPhone: open it in Safari, **Share → Add to Home Screen**, and it runs full-screen like an
 app. It reads your own **Google Sheet** planner, so when you update the sheet, Stack updates too.
 
 **Live:** https://jacob-hoffman03.github.io/Financial-Application/
 
-## Four sections
+## Five buttons
 
-A tab bar at the bottom splits the app into four places:
+The bar at the bottom:
 
-| Tab | What it answers |
+| Button | What it does |
 |---|---|
-| **Now** | The wallet, four numbers, and how much to save this month |
-| **This year** (e.g. 2026) | Everything in your sheets, added up and checked against the sheets' own totals |
-| **Next year** (e.g. 2027) | A month-by-month plan built from this year's real numbers |
-| **What if** | What happens if you lose a job, and what to do about it |
+| **Home** | Savings only: three rings (this month's saves against the goal, the year, and your emergency fund or spending room), `Goal − Saved = Left`, panels for pay, tips, spending and your next move, this month's moves and your latest entries |
+| **Wallet** | The cards, combined into four: **Savings** (save plan + accounts), **Income & Tips**, **Bills & Spending**, **Credit** (score + every card) |
+| **+** | Log a save, cash tips or spending. Kept only on your phone; it fills the rings |
+| **Plan** | Save plan · this year 1:1 · next year · what if |
+| **Profile** | Credit score, take-home, pay per hour, tips, taxes, your jobs and shifts, your log (export CSV, delete), the Google Sheet connection |
 
 ### This year, 1:1
 
@@ -59,7 +60,7 @@ that breaks even, extra hours at the job you keep, and the first week's steps.
 
 ## The save plan
 
-Now answers one question: how much can you save every month, and how. From your real numbers:
+**Plan → Save plan** answers one question: how much can you save every month, and how. From your real numbers:
 
 - **Safe to save** = your lowest month of take-home in the last six, minus bills, minus what goes on
   your credit cards beyond the bills they pay. Budgeting on your lowest month is the usual rule for
@@ -74,7 +75,10 @@ It's checked against what your accounts really kept over the same months.
 
 ## The cards
 
-| Card | Past | Now | Ahead |
+Each wallet card stacks the planners below it: **Savings** = Save Plan + Accounts, **Income & Tips** =
+Income plus a Tips section, **Bills & Spending** = Bills, **Credit** = Credit Score + each credit card.
+
+| Planner | Past | Now | Ahead |
 |---|---|---|---|
 | **Save Plan** | Plan vs what your accounts really kept, month by month | This month, savings goal, Low / Mid / High | 3, 6 or 12 months of left-over |
 | **Income** | Take-home by month (paystubs plus cash deposits no paystub shows), year by year (W-2s, paystubs, bank deposits) | This month, next paydays, your real Low / Mid / High | 3, 6 or 12 months from your pay rhythm |
@@ -137,8 +141,8 @@ Blank or merged cells, extra tabs and tab order don't matter.
 
 - This repository holds **no personal data**: only the app, the bridge script, and demo numbers
   that are invented.
-- Your web app link, key and the last copy of your sheet are stored **only on your phone**
-  (browser storage). Settings → **Disconnect** erases them.
+- Your web app link, key, the last copy of your sheet and your **+** log are stored **only on your
+  phone** (browser storage). Settings → **Disconnect** erases the link, key and sheet copy; Profile → **Clear log** erases the log.
 - The page can only talk to Google's Apps Script domain (enforced by its Content Security Policy).
   No analytics, no third-party scripts.
 - The script only reads. Anyone without both the link and the key gets nothing back.
