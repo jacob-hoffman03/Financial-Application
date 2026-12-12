@@ -1,6 +1,6 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
-import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=1.5.0';
+import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=2.0.0';
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {
@@ -82,7 +82,29 @@ export function build(p, today = new Date()) {
     };
   });
   const full = months.filter(x => x.total > 0 && !x.partial && !x.future);
-  const recent6 = full.slice(-6), prev6 = full.slice(-12, -6);
+  const H = p.history || { has: false, cards: [], bank: [], other: [], stubs: [], summary: [], deposits: [] };
+  H.deposits = H.deposits || [];
+  /* The last complete months, across the year line: this planner's full months, and before them
+     last year's months from the history sheet's paystubs (plus that year's cash deposits). A new
+     year's planner then starts from last year's rhythm instead of from nothing. */
+  const cashJobs = new Set(jobs.filter(j => j.stubs.length && j.stubs.every(s => s.grossTips == null)).map(j => j.name.toLowerCase()));
+  const prior = new Map();
+  for (const s of H.stubs || []) {
+    if (s.date.getFullYear() >= year || s.gross == null) continue;
+    const k = s.date.getFullYear() * 12 + s.date.getMonth(), e = prior.get(k) || { key: k, date: new Date(s.date.getFullYear(), s.date.getMonth() + 1, 0), stubs: 0, cashTips: 0 };
+    e.stubs += s.gross - (s.taxes || 0);
+    if (cashJobs.has(s.job.toLowerCase())) e.cashTips += s.tips || 0;
+    prior.set(k, e);
+  }
+  for (const e of prior.values()) {
+    const dc = sum(H.deposits.filter(d => d.date.getFullYear() * 12 + d.date.getMonth() === e.key).map(d => d.cash));
+    e.cash = r2(Math.max(0, dc - e.cashTips)); e.total = r2(e.stubs + e.cash);
+  }
+  const rolling = [
+    ...[...prior.values()].sort((a, b) => a.key - b.key).map(e => ({ key: e.key, date: e.date, total: e.total, label: `${MONTHS[e.date.getMonth()]} ${e.date.getFullYear()}`, prior: true })),
+    ...full.map(x => ({ key: year * 12 + x.m, date: new Date(year, x.m + 1, 0), total: x.total, label: x.label, m: x.m })),
+  ];
+  const recent6 = rolling.slice(-6), prev6 = rolling.slice(-12, -6);
   const avgMonth = mean(recent6.map(x => x.total));
 
   /* ---- scenarios: the sheet's Low / Mid / High month, else your last six months ---- */
@@ -131,8 +153,6 @@ export function build(p, today = new Date()) {
   allActual.forEach(s => { if (s.taxes) for (const k in taxes) taxes[k] += s.taxes[k]; });
 
   const paydays = forecastPaydays(jobs, today);
-  const H = p.history || { has: false, cards: [], bank: [], other: [], stubs: [], summary: [], deposits: [] };
-  H.deposits = H.deposits || [];
   // A planned row that repeats another card's planned row for the same month (same spending and
   // the same payment) was most likely copied by mistake: keep the card's limit, skip the plan.
   p.cards.forEach((c, ci) => c.statements.forEach(s => {
@@ -150,7 +170,7 @@ export function build(p, today = new Date()) {
   util.value = util.limit ? util.balance / util.limit : null;
 
   const M = {
-    title: p.title, today, year, thisMonth, jobs, months, full, avgMonth, cashAvg, cashByM,
+    title: p.title, today, year, thisMonth, jobs, months, full, rolling, avgMonth, cashAvg, cashByM,
     trend: recent6.length && prev6.length ? avgMonth - mean(prev6.map(x => x.total)) : null,
     sc, bills: billGroups, billsMonthly: bills, left, proj,
     ytd, taxes, paydays, cards, fico, util,
@@ -261,7 +281,7 @@ function buildAccounts(H, bills) {
    - The rule: move the same share of every paycheck the day it lands (that share is the lowest
      month's savings ÷ its income), then sweep what's left above the lowest month at month end. */
 function buildSave(M) {
-  const recent = M.full.slice(-6);
+  const recent = M.rolling.slice(-6);
   if (recent.length < 3) return null;
   const totals = recent.map(m => m.total), low = Math.min(...totals), typical = median(totals);
   const lowMonth = recent.find(m => m.total === low);
@@ -276,7 +296,7 @@ function buildSave(M) {
   const safe = r2(low - bills - spend), more = r2(typical - bills - spend);
   const rate = safe > 0 ? Math.floor((safe / low) * 100) / 100 : 0;
   // what your accounts really kept, same months
-  const K = M.kept, kk = K ? K.months.filter(x => recent.some(m => M.year * 12 + m.m === x.key)) : [];
+  const K = M.kept, kk = K ? K.months.filter(x => recent.some(m => m.key === x.key)) : [];
   const kept = kk.length >= 3 ? r2(mean(kk.map(x => x.change))) : null;
   // the next paydays and what to move from each
   const moves = M.paydays.slice(0, 4).map(p => ({ ...p, move: Math.round((p.takeHome || p.amount || 0) * rate) }));
@@ -303,7 +323,7 @@ function buildKept(M) {
     const m = A.series[i], p = A.series[i - 1];
     if (m.key - p.key === 1) series.push({ key: m.key, date: m.date, change: r2(m.total - p.total), total: m.total });
   }
-  const inc = new Map(M.months.filter(x => !x.future && !x.partial && x.total > 0).map(x => [M.year * 12 + x.m, x]));
+  const inc = new Map(M.rolling.map(x => [x.key, x]));
   for (const x of series) { const m = inc.get(x.key); if (m) { x.plan = r2(m.total - M.billsMonthly); x.income = m.total; } }
   const both = series.filter(x => x.plan != null);
   const out = { series, months: both, plan: null, actual: null, ratio: null, spread: null };
@@ -424,22 +444,27 @@ function rhythm(j) {
 /* This month and the next 12, built from each job's pay rhythm: every payday that falls in the
    month (the rows already planned in your sheet first, then the same rhythm going forward) times
    what a pay period usually brings home. The range is the usual swing between pay periods. */
-function buildOutlook(M) {
-  const { jobs, today, billsMonthly: bills } = M;
-  const R = jobs.map(rhythm);
-  const start = addMonths(today, 0), end = addMonths(today, 13);
+/* every payday from `start` up to `end`: the rows already planned in the sheet, then the same rhythm */
+export function payPlan(jobs, R, today, start, end) {
   const pays = [];
   jobs.forEach((j, ji) => {
     const r = R[ji];
     if (!r) return;
     j.stubs.filter(s => s.projected && s.date >= start && s.date < end).forEach(s => pays.push({ ji, date: s.date, v: s.takeHome, sd: 0, listed: true }));
     let d = new Date(j.stubs[j.stubs.length - 1].date);
-    for (let g = 0; g < 120; g++) {
+    for (let g = 0; g < 400; g++) {
       d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + r.every);
       if (d >= end) break;
-      if (d > today) pays.push({ ji, date: d, v: r.mean, sd: r.sd, listed: false });
+      if (d > today && d >= start) pays.push({ ji, date: d, v: r.mean, sd: r.sd, listed: false });
     }
   });
+  return pays;
+}
+function buildOutlook(M) {
+  const { jobs, today, billsMonthly: bills } = M;
+  const R = jobs.map(rhythm);
+  const start = addMonths(today, 0), end = addMonths(today, 13);
+  const pays = payPlan(jobs, R, today, start, end);
   const months = [];
   let cum = 0, cumVar = 0;
   for (let k = 0; k <= 12; k++) {

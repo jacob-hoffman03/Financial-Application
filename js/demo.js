@@ -2,7 +2,7 @@
    Paystubs), so the app shows something before a sheet is connected and the parser is tested on
    the same shapes it reads in real life. Every name and number here is invented. Built around
    today's date so the demo never goes stale. */
-import { MONTHS } from './format.js?v=1.5.0';
+import { MONTHS } from './format.js?v=2.0.0';
 
 const fm = n => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const m2 = n => Math.round(n * 100) / 100;
@@ -124,25 +124,59 @@ export function demoSheets(today = new Date()) {
   for (const c of cards) {
     st.push([`${c.name} Statement`, `Period\n( ${Y} )`, `${c.name} (G/${c.goal.toFixed(2)}%)`, `${c.name} Statement`]);
     st.push(['Limit', 'Purchases (-)', 'Payments (+)', 'Statement\n( balance )', 'Available\n( credit )', 'Utilization (%)', 'FICO\n( Score 8 )']);
-    let prevScore = null;
+    let prevScore = null, prevBal = 0;
     for (let m = 0; m < 12; m++) {
       if (m < c.from || m > now) { st.push([MONTHS[m]]); continue; }
       const lim = c.limit(m);
       if (m === now) {
         const p = m2(between(c.spend[0], c.spend[1]) * 0.5);
         const lo = fico[now - 1] ?? fico[0];
-        st.push([MONTHS[m], fm(lim), fm(p), fm(p), fm(0), fm(lim), '0.00%', `${lo + 2}-${lo + 8}`]);
+        st.push([MONTHS[m], fm(lim), fm(p), fm(m2(p + prevBal)), fm(0), fm(lim), '0.00%', `${lo + 2}-${lo + 8}`]);
         continue;
       }
       const day = 6 + (c.name.length % 3);
       const purch = m2(between(c.spend[0], c.spend[1]));
-      const bal = m2(lim * between(c.carry[0], c.carry[1]));
-      const paid = m2(Math.max(0, purch - bal + between(-15, 15)));
+      const bal = Math.min(m2(lim * between(c.carry[0], c.carry[1])), m2(prevBal + purch));
+      between(-15, 15);                                 // (keeps the dice in step with earlier versions)
+      const paid = m2(prevBal + purch - bal);           // last balance + purchases − payments = this balance
+      prevBal = bal;
       const delta = prevScore == null ? 0 : fico[m] - prevScore;
       prevScore = fico[m];
       st.push([`${MONTHS[m]} ${String(day).padStart(2, '0')}`, fm(lim), fm(purch), fm(paid), fm(bal), fm(lim - bal), (bal / lim * 100).toFixed(2) + '%', `${fico[m]} (${m + 1}/28) ${delta >= 0 ? '+' : ''}${delta}`]);
     }
   }
+
+  /* ---------------- Shift Review: the server job, three shifts a week ---------------- */
+  const S2 = rng(4071), sb = (a, b) => a + (b - a) * S2();   // its own dice, so the tabs above never change
+  const LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const pace = m => (season(m) > 1.01 ? 'HEAVY' : season(m) < 0.84 ? 'SLOW' : 'MODERATE');
+  const sj = jobs[0], HEAD = ['', '', 'Day', 'Date', 'Beer', 'Food', 'Liquor', 'NA Beverage', 'Wine', 'Net', 'Net Tax', 'Gross', 'Non-cash Tips', 'Total', 'Voids', 'Removals', 'Discounts', 'Employee'];
+  const sh = [['Leak 4% Hold', '', '', `${sj.name} (${sj.role}) Jan-Dec ${Y}`], HEAD];
+  const tot = { n: 0, net: 0, alc: 0, tips: 0, leak: 0, gross: 0 };
+  let block = [], bm = -1, bl = 0, bg = 0;
+  const flush = () => {
+    if (!block.length) return;
+    block[0][0] = pace(bm);
+    block[0][1] = `${LONG[bm]} ${bg ? (bl / bg * 100).toFixed(1) : '0.0'}%`;
+    sh.push(...block);
+    block = []; bl = 0; bg = 0;
+  };
+  for (let d = new Date(sj.start); d <= today && d.getFullYear() === Y; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    const wd = d.getDay();
+    if (wd !== 2 && wd !== 4 && wd !== 6) continue;
+    if (d.getMonth() !== bm) { flush(); bm = d.getMonth(); }
+    const date = `${d.getMonth() + 1}/${d.getDate()}`, day = ['Su', 'M', 'Tu', 'W', 'Th', 'F', 'Sa'][wd];
+    if (S2() < 0.04) { block.push(['', '', day, date, 'MISSED', ...Array(13).fill('')]); continue; }
+    const k = season(d.getMonth()) * (wd === 6 ? 1.18 : 1);
+    const food = m2(sb(880, 1320) * k), beer = m2(sb(40, 110) * k), liq = m2(sb(130, 300) * k), na = m2(sb(50, 110) * k), wine = m2(sb(70, 210) * k);
+    const net = m2(food + beer + liq + na + wine), tax = m2(net * 0.0775), gross = m2(net + tax);
+    const tips = m2(net * sb(0.17, 0.215)), voids = m2(gross * sb(0.004, 0.03)), rem = m2(gross * sb(0.008, 0.045)), disc = m2(gross * sb(0, 0.02));
+    block.push(['', '', day, date, fm(beer), fm(food), fm(liq), fm(na), fm(wine), fm(net), fm(tax), fm(gross), fm(tips), fm(m2(gross + tips)), fm(voids), fm(rem), fm(disc), fm(m2(sb(0, 14)))]);
+    tot.n++; tot.net = m2(tot.net + net); tot.alc = m2(tot.alc + beer + liq + wine); tot.tips = m2(tot.tips + tips); tot.leak = m2(tot.leak + voids + rem); tot.gross = m2(tot.gross + gross);
+    bl += voids + rem; bg += gross;
+  }
+  flush();
+  sh.push(HEAD, ['Total', String(tot.n), fm(tot.net), fm(tot.alc), fm(tot.tips), `${(tot.tips / (tot.net || 1) * 100).toFixed(2)}%`, fm(tot.leak), `${(tot.leak / (tot.gross || 1) * 100).toFixed(2)}%`, fm(m2(tot.net / (tot.n || 1))), fm(m2(tot.tips / (tot.n || 1)))]);
 
   return {
     title: 'Demo Planner',
@@ -151,6 +185,7 @@ export function demoSheets(today = new Date()) {
       { name: 'Bills', values: bills },
       { name: 'Statements', values: st },
       { name: 'Paystubs', values: pay },
+      { name: 'Shift Review', values: sh },
     ],
   };
 }

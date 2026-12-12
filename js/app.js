@@ -1,18 +1,20 @@
 /* Stack: boot, the home screen, settings. */
-import { parsePlanner } from './parse.js?v=1.5.0';
-import { build, CAT, scoreBand, AHEAD } from './model.js?v=1.5.0';
-import { demoSheets } from './demo.js?v=1.5.0';
-import { Deck } from './deck.js?v=1.5.0';
-import { walletCards, face } from './cards.js?v=1.5.0';
-import { openPanel, isOpen, savePlan } from './panel.js?v=1.5.0';
-import { spark, chart, key } from './charts.js?v=1.5.0';
-import { money, signed, esc, ago, longToday, dateShort, weekday, signedInt, monthYear } from './format.js?v=1.5.0';
-import { I } from './icons.js?v=1.5.0';
-import * as sync from './sync.js?v=1.5.0';
+import { parsePlanner } from './parse.js?v=2.0.0';
+import { CAT, scoreBand } from './model.js?v=2.0.0';
+import { buildAll } from './plan.js?v=2.0.0';
+import { yearView, nextView, whatifView } from './views.js?v=2.0.0';
+import { demoSheets } from './demo.js?v=2.0.0';
+import { Deck } from './deck.js?v=2.0.0';
+import { walletCards, face } from './cards.js?v=2.0.0';
+import { openPanel, isOpen, savePlan } from './panel.js?v=2.0.0';
+import { spark } from './charts.js?v=2.0.0';
+import { money, signed, esc, ago, longToday, signedInt, monthYear } from './format.js?v=2.0.0';
+import { I } from './icons.js?v=2.0.0';
+import * as sync from './sync.js?v=2.0.0';
 
 const $ = s => document.querySelector(s);
-const VERSION = '1.5.0';
-const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '' };
+const VERSION = '2.0.0';
+const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '', tab: 'now', scenario: null };
 
 const deck = new Deck($('#deck'), {
   onOpen: (card, el) => openPanel(card, el, state.M, { onClose: applyPending }),
@@ -31,7 +33,7 @@ function load(raw, source, syncedAt) {
   // a sync that lands while a card is open waits until it closes, instead of yanking it shut
   if (isOpen()) { state.pending = { raw, source, syncedAt }; return true; }
   state.pending = null;
-  state.M = build(p, today);
+  state.M = buildAll(p, today);
   state.source = source;
   state.syncedAt = syncedAt;
   state.title = p.title;
@@ -73,8 +75,35 @@ function render() {
   paintDots(deck.order[0]);
   $('#home').innerHTML = homeHTML(M);
   if (!$('#libWrap').hidden) { closeLibrary(); }
+  paintTabs();
+  if (state.tab !== 'now') paintView();
   paintSync();
 }
+
+/* ---------------- sections: the wallet, this year, next year, what if ---------------- */
+function tabs() {
+  const M = state.M, y = M ? M.year : new Date().getFullYear(), n = M?.next ? M.next.year : y + 1;
+  return [['now', 'Now', I.home], ['year', String(y), I.sheet], ['next', String(n), I.trend], ['whatif', 'What if', I.shield]];
+}
+function paintTabs() {
+  $('#tabbar').innerHTML = tabs().map(([id, label, icon]) => `<button type="button" data-tab="${id}" class="${state.tab === id ? 'on' : ''}" aria-current="${state.tab === id ? 'page' : 'false'}">${icon}<span>${esc(label)}</span></button>`).join('');
+}
+function paintView() {
+  const M = state.M, v = $('#view');
+  const el = state.tab === 'year' ? yearView(M) : state.tab === 'next' ? nextView(M) : whatifView(M, state.scenario);
+  el.insertAdjacentHTML('beforeend', footHTML());
+  v.replaceChildren(el);
+}
+function setTab(id) {
+  if (!state.M) return;
+  state.tab = id;
+  $('#tabNow').hidden = id !== 'now';
+  $('#view').hidden = id === 'now';
+  paintTabs();
+  if (id !== 'now') paintView(); else $('#view').replaceChildren();
+  window.scrollTo(0, 0);
+}
+const footHTML = () => `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
 
 function paintDots(front) {
   const box = $('#dots');
@@ -116,7 +145,16 @@ function homeHTML(M) {
 
   // the save plan: one number, the rule that gets there, where the money goes
   h += savePlan(M, { home: true });
-  h += `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
+  // where the rest lives
+  const N = M.next, W = M.whatif, C = M.checks, worst = W ? [...W.list].filter(x => x.lost.length === 1).sort((a, z) => z.gap - a.gap)[0] : null;
+  const go = (tab, icon, color, t, s, v) => `<button class="r r-btn" type="button" data-tab="${tab}"><span class="r-ic" style="--hc:${color}">${icon}</span>
+    <span class="r-t"><b>${esc(t)}</b><span>${esc(s)}</span></span><span class="r-v"><b>${esc(v)}</b></span></button>`;
+  h += `<div class="block"><h2>The bigger picture</h2><div class="rows">`
+    + go('year', I.sheet, CAT.cash, `${M.year}, added up`, M.ledger ? `Kept ${money(M.ledger.change)} · ${C.ok} of ${C.total} sheet totals match` : `${money(M.ytd.takeHome)} take-home so far`, M.worth ? signed(M.worth.net) : money(M.ytd.takeHome))
+    + (N ? go('next', I.trend, CAT.flow, `Plan for ${N.year}`, `${money(N.income)} in · save about ${money(N.save / 12)} a month`, money(N.save)) : '')
+    + (worst ? go('whatif', I.shield, worst.gap > 0 ? CAT.score : CAT.flow, `If you lose ${worst.lost[0]}`, worst.gap > 0 ? (worst.runway != null ? `Cash lasts about ${worst.runway.toFixed(1)} months` : 'Bills and spending aren’t covered') : 'Bills and spending stay covered', worst.gap > 0 ? `−${money(worst.gap)}/mo` : `+${money(-worst.gap)}/mo`) : '')
+    + `</div></div>`;
+  h += footHTML();
   return h;
 }
 
@@ -270,8 +308,15 @@ $('#syncBtn').onclick = () => (sync.getConf() ? refresh({ manual: true }) : open
 $('#setBtn').onclick = openSettings;
 $('#libBtn').onclick = () => openLibrary();
 $('#dots').onclick = e => { const b = e.target.closest('[data-ci]'); if (b) deck.goTo(+b.dataset.ci); };
+$('#tabbar').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); };
+$('#view').addEventListener('click', e => {
+  const sc = e.target.closest('[data-sc]');
+  if (sc) { state.scenario = sc.dataset.sc; const y = window.scrollY; paintView(); window.scrollTo(0, y); }
+});
 $('#home').addEventListener('click', e => {
   if (e.target.closest('[data-settings]')) return openSettings();
+  const tb = e.target.closest('[data-tab]');
+  if (tb) return setTab(tb.dataset.tab);
   const more = e.target.closest('[data-more]');
   if (more) {
     const box = more.previousElementSibling, open = box.hidden;

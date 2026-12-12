@@ -10,9 +10,56 @@ app. It reads your own **Google Sheet** planner, so when you update the sheet, S
 
 **Live:** https://jacob-hoffman03.github.io/Financial-Application/
 
+## Four sections
+
+A tab bar at the bottom splits the app into four places:
+
+| Tab | What it answers |
+|---|---|
+| **Now** | The wallet, four numbers, and how much to save this month |
+| **This year** (e.g. 2026) | Everything in your sheets, added up and checked against the sheets' own totals |
+| **Next year** (e.g. 2027) | A month-by-month plan built from this year's real numbers |
+| **What if** | What happens if you lose a job, and what to do about it |
+
+### This year, 1:1
+
+- **Where every dollar went**: cash on January 1 + pay deposited + cash and checks + other deposits
+  − money out + certificate dividends = cash now, from the bank statements, month by month.
+  Transfers between your own accounts are left out. Large deposits that aren't pay are listed so you
+  can say what they were.
+- **Income**: gross, each of the five taxes, net checks, tips, hours and take-home per hour for
+  every job, next to the Low / Mid / High your sheet uses.
+- **Shift log** *(a "Shift Review" tab)*: sales, tips on your sales, tips per shift by month and
+  weekday, how much of those tips reaches your paystub, what you sold, and voids + removals against
+  your hold.
+- **What you owe / what you have**: loan, every card with APR and minimum due, checking, savings,
+  certificate, fees and dividends, and net worth.
+- **Sheet check**: Stack adds up your rows itself and compares with every total your sheets print
+  (bills, paystubs, running totals, card balances rolling forward, shift totals, bank balances,
+  yearly summaries). Anything that doesn't match is listed first.
+
+### Next year
+
+Paydays counted on the calendar (every 14 days gives a few months with three), your typical
+paycheck from each job, cash deposits at their recent average, bills and card spending at today's
+level. If the shift log marks months slow or heavy, tips are scaled by what those months really
+did this year. It shows what you can save each month with a likely range, cash at the end of each
+month, when a certificate unlocks, when the emergency fund is full, and where the car loan stands
+in December. When the calendar passes the sheet's year, the plan is for the year you're in.
+
+### What if you lose a job
+
+One view per job, plus losing all of them: what still comes in, how short a month runs, and how long
+your cash lasts (counting what's locked in a certificate separately). It estimates unemployment
+with the state's formula. California: highest-paid quarter ÷ 26, $40 to $450 a week for up to 26
+weeks; when you keep a part-time job, the first $25 or 25% of those wages isn't counted and the
+rest comes off the benefit ([EDD](https://edd.ca.gov/en/Unemployment/FAQ_-_Reporting_Work_and_Wages)).
+It's an estimate: the EDD decides the real amount. Then what closes the gap: the spending level
+that breaks even, extra hours at the job you keep, and the first week's steps.
+
 ## The save plan
 
-Home answers one question: how much can you save every month, and how. From your real numbers:
+Now answers one question: how much can you save every month, and how. From your real numbers:
 
 - **Safe to save** = your lowest month of take-home in the last six, minus bills, minus what goes on
   your credit cards beyond the bills they pay. Budgeting on your lowest month is the usual rule for
@@ -29,7 +76,7 @@ It's checked against what your accounts really kept over the same months.
 
 | Card | Past | Now | Ahead |
 |---|---|---|---|
-| **Monthly Flow** | Plan vs what your accounts really kept, month by month | This month, savings goal, Low / Mid / High | 3, 6 or 12 months of left-over |
+| **Save Plan** | Plan vs what your accounts really kept, month by month | This month, savings goal, Low / Mid / High | 3, 6 or 12 months of left-over |
 | **Income** | Take-home by month (paystubs plus cash deposits no paystub shows), year by year (W-2s, paystubs, bank deposits) | This month, next paydays, your real Low / Mid / High | 3, 6 or 12 months from your pay rhythm |
 | **Bills** | What went on your cards, every month you have | Bills by group | Next 12 months of bills |
 | **Credit Score** | FICO by month | Score, utilization, what moves it | Next six months |
@@ -73,6 +120,11 @@ Stack finds tabs by name and reads the rows the way your planner lays them out:
   `OT ($25.50/hr)` rates, then a row per paycheck. Take-home is the check plus the tips paid out:
   the gross-tips column when a job has one (a server's card tips), else the tips cell after the
   check. A `3x $236.30` cell beside a gross-tips column is read as a per-shift figure.
+- **Shift Review** *(optional)*: found by its header row (`Date`, a `…Tips` column, `Voids`). A title
+  like `Name (Role) Jan-Dec 2026`, an optional `Leak 5% Hold`, a row per scheduled shift with what
+  you sold by category, `Net`, `Gross`, tips, `Voids`, `Removals`; month cells like `May 3.5%` with a
+  pace label (`SLOW`, `HEAVY`) beside them, and the sheet's own `Total` row at the bottom. This tab
+  is read by column, so keep its columns lined up under the header.
 - **Goals** *(optional)*: `Goal | Target | Saved | Date` rows become extra goal cards.
 
 An optional second sheet, the **history sheet**, adds years of past statements: tabs named

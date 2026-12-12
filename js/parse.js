@@ -62,7 +62,11 @@ export function parsePlanner(input, { today = new Date() } = {}) {
   const stS = byName(/statement/i) || byRows(r => r.some(c => /\S\s+statement$/i.test(c)));
   const payS = byName(/pay ?stub|paycheck|payroll/i) || byRows(r => r.some(c => /^H\s*\(\$/i.test(c)));
   const goalS = byName(/^goals?\b|\bgoals?$/i);
+  // the shift log (a server's sales, tips and voids per shift) is read by column, so it gets the raw grid
+  const isShiftHead = r => (r || []).some(c => /^date$/i.test(String(c).trim())) && (r || []).some(c => /tips/i.test(String(c))) && (r || []).some(c => /^voids?$/i.test(String(c).trim()));
+  const shiftS = (input?.sheets || []).find(s => !/histor/i.test(String(s.name || '')) && (s.values || []).slice(0, 6).some(isShiftHead));
   return {
+    shifts: shiftS ? parseShifts(shiftS.values) : null,
     title: String(input?.title || '').replace(/^[^\p{L}\p{N}]+/u, '').trim() || 'Planner',
     bills: billsS ? parseBills(billsS.rows) : parseBills([]),
     cards: stS ? parseStatements(stS.rows, today) : [],
@@ -106,6 +110,7 @@ export function parseHistory(sheets) {
         out.deposits.push({
           date, account: r.account || '', total: n(r['deposits in']) || 0, payroll: n(r.payroll) || 0,
           cash: n(r['cash & checks']) || 0, own: n(r['from your own accounts']) || 0, family: n(r['from family / joint owner']) || 0, other: n(r['other in']) || 0,
+          out: n(r.withdrawals) || 0, share: r.share || '', check: (r['balance check'] || '').toLowerCase(), notes: r.notes || '',
         });
       }
     } else if (has('card', 'statement closes')) {
@@ -118,13 +123,14 @@ export function parseHistory(sheets) {
           purchases: r2((n(r.purchases) || 0) + (n(r['installment plans bought']) || 0)),
           payments: n(r['payments & credits']), interest: n(r.interest) || 0, fees: n(r.fees) || 0,
           balance: bal, util: n(r.utilization) ?? (limit && bal != null ? bal / limit : null), apr: n(r['apr %']),
+          statement: n(r['statement balance']), minDue: n(r['minimum due']), due: histDate(r['due date']), notes: r.notes || '',
         });
       }
     } else if (has('month ending', 'type', 'ending balance')) {
       for (const r of recs) {
         const date = histDate(r['month ending']);
         if (!date) continue;
-        out.bank.push({ date, type: r.type.toLowerCase(), name: r['account (as printed)'] || '', id: r['share / last 4'] || '', begin: n(r['beginning balance']), end: n(r['ending balance']), dividends: n(r.dividends) || 0, fees: n(r.fees) || 0 });
+        out.bank.push({ date, type: r.type.toLowerCase(), name: r['account (as printed)'] || '', id: r['share / last 4'] || '', begin: n(r['beginning balance']), end: n(r['ending balance']), dividends: n(r.dividends) || 0, fees: n(r.fees) || 0, notes: r.notes || '' });
       }
     } else if (has('month ending', 'ending balance')) {
       for (const r of recs) {
@@ -143,7 +149,10 @@ export function parseHistory(sheets) {
       for (const r of recs) {
         const date = histDate(r['pay date']);
         if (!date || !r.job) continue;
-        out.stubs.push({ job: r.job, date, hours: (n(r['regular hrs']) || 0) + (n(r['ot hrs']) || 0), tips: n(r.tips) || 0, gross: n(r.gross), taxes: n(r['total taxes']), net: n(r['net check']), ytdGross: n(r['ytd gross']) });
+        out.stubs.push({
+          job: r.job, date, hours: (n(r['regular hrs']) || 0) + (n(r['ot hrs']) || 0), tips: n(r.tips) || 0, gross: n(r.gross), taxes: n(r['total taxes']), net: n(r['net check']), ytdGross: n(r['ytd gross']),
+          parts: { fed: n(r.federal) || 0, ss: n(r['social security']) || 0, med: n(r.medicare) || 0, state: n(r.state) || 0, sdi: n(r.sdi) || 0 },
+        });
       }
     } else if (has('section', 'year', 'what', 'amount')) {
       for (const r of recs) if (r.section && /^\d{4}$/.test(r.year)) out.summary.push({ section: r.section, year: +r.year, what: r.what, amount: n(r.amount), notes: r.notes || '' });
@@ -295,6 +304,8 @@ export function parsePaystubs(rows, today = new Date()) {
         if (mm) j.rate = +mm[1];
         mm = x.match(/^OT\s*\(\$\s*([\d.]+)\s*\/\s*hr\)/i);
         if (mm) j.otRate = +mm[1];
+        mm = x.match(/^([A-Z]{2})\s+(?:State|SDI)$/);
+        if (mm) j.state = mm[1];
       }
       continue;
     }
@@ -374,6 +385,61 @@ export function tipValue(s) {
   if (isMoney(s)) return num(s);
   const m = String(s).match(/(\d+(?:\.\d+)?)\s*[x×]\s*\$?\s*([\d,]+(?:\.\d+)?)/i);
   return m ? r2(+m[1] * num(m[2])) : num(s);
+}
+
+/* ---------- Shift log (optional sheet): one row per shift for a tipped job ----------
+   Title row: "Job (Role) Jan-Dec 2026", and "Leak 4% Hold" (the share of sales voided or removed
+   you aim to stay under). Header row: Day, Date, a column per kind of item sold, then Net, Net Tax,
+   Gross, Non-cash Tips, Total, Voids, Removals, Discounts, Employee. A cell left of Day names the
+   month ("May 9.0%" plus any note on the next line); the cell before it is how busy that month runs
+   ("SLOW", "VERY HEAVY"). Under the shifts, a summary block ends in a "Total" row. */
+const LONG_MON = /^(january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+export function parseShifts(values) {
+  const rows = (values || []).map(r => (r || []).map(c => String(c ?? '').trim()));
+  const hi = rows.findIndex(r => r.some(c => /^date$/i.test(c)) && r.some(c => /tips/i.test(c)) && r.some(c => /^voids?$/i.test(c)));
+  if (hi < 0) return null;
+  const H = rows[hi].map(h => h.toLowerCase());
+  const col = (...names) => { for (const x of names) { const i = H.indexOf(x); if (i >= 0) return i; } return -1; };
+  const iDate = col('date'), iDay = col('day'), iNet = col('net'), iTax = col('net tax', 'tax'), iGross = col('gross');
+  const iTips = H.findIndex(h => /tips/.test(h)), iVoid = col('voids', 'void'), iRem = col('removals'), iDisc = col('discounts'), iEmp = col('employee');
+  if (iDate < 0 || iNet < 0 || iTips < 0) return null;
+  const cats = [];
+  for (let i = iDate + 1; i < iNet; i++) if (H[i]) cats.push({ i, name: rows[hi][i] });
+  const top = rows.slice(0, hi + 1).flat().map(x => x.replace(/\s+/g, ' '));
+  const head = top.map(x => x.match(/^(.+?)\s*\(([^)]+)\)\s*(?:[A-Za-z]{3,9}\s*[-–]\s*[A-Za-z]{3,9}\s*)?(\d{4})$/)).find(Boolean);
+  const hold = top.map(x => x.match(/(\d+(?:\.\d+)?)\s*%\s*hold/i)).find(Boolean);
+  const year = head ? +head[3] : new Date().getFullYear();
+  const out = { job: head ? clean(head[1]) : '', role: head ? clean(head[2]) : '', year, hold: hold ? +hold[1] / 100 : null, cats: cats.map(c => c.name), months: [], shifts: [], sheetTotal: null };
+  let end = rows.length;
+  for (let k = hi + 1; k < rows.length; k++) {
+    const r = rows[k];
+    if (/^date$/i.test(r[iDate] || '')) { end = k; break; } // the header repeats under the last shift
+    const lead = r.slice(0, Math.max(0, iDay >= 0 ? iDay : iDate));
+    const mi = lead.findIndex(c => LONG_MON.test(c));
+    if (mi >= 0) {
+      const [first, ...rest] = lead[mi].split(/\n/), leak = first.match(/(\d+(?:\.\d+)?)\s*%/);
+      const season = lead.slice(0, mi).reverse().find(c => c && /^[A-Z][A-Z ]+$/.test(c)) || '';
+      out.months.push({ m: MON.indexOf(first.slice(0, 3).toLowerCase()), season, leak: leak ? +leak[1] / 100 : null, note: rest.join(' ').replace(/\s+/g, ' ').trim() });
+    }
+    const dm = (r[iDate] || '').match(/(\d{1,2})\/(\d{1,2})/);
+    if (!dm) continue;
+    const g = i => (i >= 0 ? num(r[i]) || 0 : 0);
+    const net = g(iNet);
+    out.shifts.push({
+      date: new Date(year, +dm[1] - 1, +dm[2]), m: +dm[1] - 1, day: iDay >= 0 ? r[iDay] : '',
+      worked: net > 0, missed: r.some(c => /^missed$/i.test(c)), cut: /cut/i.test(r[iDate]),
+      net, tax: g(iTax), gross: g(iGross) || r2(net + g(iTax)), tips: g(iTips), voids: g(iVoid), removals: g(iRem), discounts: g(iDisc), employee: g(iEmp),
+      cats: cats.map(c => num(r[c.i]) || 0),
+    });
+  }
+  // the sheet's own grand total, to check Stack's sums against
+  for (const r of rows.slice(end)) {
+    const c = compact(r);
+    if (!/^total/i.test(c[0] || '')) continue;
+    const v = c.slice(1).map(num);
+    if (v.length >= 6) out.sheetTotal = { shifts: v[0], net: v[1], alcohol: v[2], tips: v[3], tipPct: v[4], leak: v[5], leakPct: v[6] ?? null, avgNet: v[7] ?? null, avgTips: v[8] ?? null };
+  }
+  return out.shifts.length ? out : null;
 }
 
 /* ---------- Goals (optional sheet): Goal | Target | Saved | Target date ---------- */

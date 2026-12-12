@@ -17,8 +17,8 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Stack — Financial Application</title>
-<link rel="stylesheet" href="styles.css?v=1.5.0">
-<script type="module" src="js/app.js?v=1.5.0"></script>
+<link rel="stylesheet" href="styles.css?v=2.0.0">
+<script type="module" src="js/app.js?v=2.0.0"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -34,6 +34,7 @@
     </div>
   </header>
 
+  <div id="tabNow">
   <section class="wallet" aria-label="Wallet">
     <div class="wallet-back"></div>
     <div class="deck" id="deck"></div>
@@ -47,7 +48,10 @@
   <p class="hint" id="hint">Swipe the top card to shuffle · tap it to open</p>
 
   <div id="home"></div>
+  </div>
+  <div id="view" hidden></div>
 </main>
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
 <div class="panel" id="panel" hidden></div>
 <div class="sheet-wrap" id="sheetWrap" hidden></div>
 <div class="lib-wrap" id="libWrap" hidden></div>

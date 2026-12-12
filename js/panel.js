@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=1.5.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=1.5.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=1.5.0';
-import { I } from './icons.js?v=1.5.0';
-import { face } from './cards.js?v=1.5.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=2.0.0';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=2.0.0';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=2.0.0';
+import { I } from './icons.js?v=2.0.0';
+import { face } from './cards.js?v=2.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -253,12 +253,13 @@ export function savePlan(M, { home = false } = {}) {
     </${tag}></div>`;
   if (S.rate > 0) {
     const r = Math.round(S.rate * 100) + '%';
-    h += `<div class="block"><h2>The rule</h2>` + rows([
+    h += `<div class="block"><h2>${home ? 'This month’s moves' : 'The rule'}</h2>` + rows([
       { icon: I.pay, color: CAT.flow, t: `Move ${r} of every paycheck`, s: `The day it lands, before you spend${S.cashAvg ? `, and ${r} of cash you deposit` : ''}` },
-      ...S.moves.map(p => ({ icon: I.calendar || I.pay, color: CAT.income, t: `${weekday(p.date)}, ${dateShort(p.date)}`, s: `${p.job}${p.listed ? '' : ' · estimated'} · ${money(p.takeHome)} in`, v: `Move ${money(p.move)}` })),
+      ...S.moves.slice(0, home ? 2 : 4).map(p => ({ icon: I.calendar || I.pay, color: CAT.income, t: `${weekday(p.date)}, ${dateShort(p.date)}`, s: `${p.job}${p.listed ? '' : ' · estimated'} · ${money(p.takeHome)} in`, v: `Move ${money(p.move)}` })),
       { icon: I.trend, color: CAT.flow, t: `Sweep what's above ${money(S.low)}`, s: 'On the last day of each month, move whatever came in above your lowest month' },
     ]) + `</div>`;
   }
+  if (home) return h;
   const next = [];
   if (S.ef) next.push(S.ef.left > 0
     ? { icon: I.shield || I.good, color: CAT.cash || CAT.flow, t: `Emergency fund: ${S.ef.months.toFixed(1)} of 6 months`, s: `Six months of bills and spending is ${money(S.ef.target)}${S.ef.monthsToGo ? ` · about ${S.ef.monthsToGo} months at a typical month` : ''}. Tips swing, so 6 beats 3.`, v: money(S.ef.left), vs: 'to go' }
@@ -667,3 +668,5 @@ function credit(card, M, b) {
   ]) : '');
   return [past, now, ahead + copiedNote(c)];
 }
+
+export { hc, rows, sec, fold, note };

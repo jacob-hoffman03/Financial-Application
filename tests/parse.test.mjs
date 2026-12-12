@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { demoSheets } from '../js/demo.js';
-import { parsePlanner, parseFico, tipValue, moneyIn, num } from '../js/parse.js';
+import { parsePlanner, parseShifts, parseFico, tipValue, moneyIn, num } from '../js/parse.js';
 import { build } from '../js/model.js';
+import { buildAll, UI_RULES } from '../js/plan.js';
 
 const TODAY = new Date(2026, 11, 10);
 const close = (a, b, eps = 0.01) => assert.ok(Math.abs(a - b) <= eps, `${a} ≈ ${b}`);
@@ -62,7 +63,8 @@ test('merged / blank cells do not change the result', () => {
   let k = 0;
   const holey = {
     ...raw,
-    sheets: raw.sheets.map(s => ({
+    // (the shift log is a plain grid read by column, like a bank export, so it stays as it is)
+    sheets: raw.sheets.map(s => (/shift/i.test(s.name) ? s : {
       ...s,
       values: s.values.flatMap(row => {
         const r = [];
@@ -270,4 +272,145 @@ test('save plan: lowest month minus bills and card spending, as a share of each 
   close(S.safe, S.low - S.bills - S.spend);
   assert.ok(S.more >= S.safe);
   if (S.safe > 0) { assert.ok(S.rate > 0 && S.rate <= S.safe / S.low + 1e-9); S.moves.forEach(m => close(m.move, Math.round(m.takeHome * S.rate), 1)); }
+});
+
+/* ---------- 2.0: the shift log, the ledger, next year, what if, and the sheet checks ---------- */
+const sumOf = a => a.reduce((t, v) => t + v, 0);
+
+test('shift log: read by column, totals match the sheet’s own Total row', () => {
+  const raw = demoSheets(TODAY), tab = raw.sheets.find(s => /shift/i.test(s.name));
+  const sh = parseShifts(tab.values);
+  assert.equal(sh.job, 'Harbor House'); assert.equal(sh.role, 'Server'); assert.equal(sh.year, 2026); close(sh.hold, 0.04, 1e-9);
+  assert.equal(sh.months.length, 12);
+  assert.ok(sh.months.every(m => m.season && m.leak != null));
+  const worked = sh.shifts.filter(x => x.worked);
+  assert.equal(worked.length, sh.sheetTotal.shifts);
+  close(sumOf(worked.map(x => x.net)), sh.sheetTotal.net, 0.02);
+  close(sumOf(worked.map(x => x.tips)), sh.sheetTotal.tips, 0.02);
+  assert.ok(sh.shifts.some(x => x.missed && !x.worked));
+  // a blank category cell is a zero, not a shifted row
+  const one = worked[0], i = one.cats.findIndex(v => v > 0);
+  assert.ok(i >= 0 && close(sumOf(one.cats), one.net, 0.02) === undefined);
+  assert.equal(parseShifts([['nothing', 'here']]), null);
+
+  const M = buildAll(parsePlanner(raw, { today: TODAY }), TODAY), S = M.shifts;
+  assert.equal(S.ji, 0);
+  assert.equal(S.totals.n, sh.sheetTotal.shifts);
+  assert.equal(sumOf(S.byMonth.map(x => x.n)), S.totals.n);
+  assert.equal(sumOf(S.byDay.map(x => x.n)), S.totals.n);
+  assert.ok(S.keptShare > 0.2 && S.keptShare < 1.05, String(S.keptShare));
+  assert.ok([0, 5, 11].every(m => S.factor(m) >= 0.8 && S.factor(m) <= 1.15));
+  assert.ok(S.factor(0) < S.factor(6), 'a slow month is planned lighter than a heavy one');
+  assert.equal(S.cur.over, S.cur.leakNow > S.hold);
+});
+
+test('sheet check: every demo total matches, and a wrong total is caught', () => {
+  const raw = demoSheets(TODAY);
+  const C = buildAll(parsePlanner(raw, { today: TODAY }), TODAY).checks;
+  assert.ok(C.total >= 30, String(C.total));
+  assert.equal(C.ok, C.total, C.issues.map(c => `${c.tab} · ${c.label}: ${c.sheet} vs ${c.app} ${c.note || ''}`).join('\n'));
+  for (const tab of ['Bills', 'Paystubs', 'Statements', 'Shift log']) assert.ok(C.tabs.includes(tab), tab);
+  assert.ok(C.left.some(x => /house/i.test(x.what)), 'the House group is listed as left out');
+  // break the shift log’s tips total by $100
+  const bad = { ...raw, sheets: raw.sheets.map(s => (!/shift/i.test(s.name) ? s : {
+    ...s, values: s.values.map(r => (r[0] === 'Total' ? r.map((c, i) => (i === 4 ? '$' + (num(c) + 100).toFixed(2) : c)) : r)),
+  })) };
+  const C2 = buildAll(parsePlanner(bad, { today: TODAY }), TODAY).checks;
+  assert.ok(C2.issues.some(c => c.tab === 'Shift log' && /tips/i.test(c.label)));
+  assert.ok(C2.ok < C2.total);
+});
+
+test('next year: twelve months that add up, extra paydays, and the year rolls over', () => {
+  const p = parsePlanner(demoSheets(TODAY), { today: TODAY });
+  const M = buildAll(p, TODAY), N = M.next;
+  assert.equal(N.year, 2027); assert.equal(N.months.length, 12);
+  close(sumOf(N.months.map(x => x.income)), N.income, 0.1);
+  close(sumOf(N.months.map(x => x.save)), N.save, 0.1);
+  close(N.income - N.bills - N.spend, N.save, 0.1);
+  close(N.bills, M.billsMonthly * 12, 0.1);
+  assert.ok(N.months.every(x => x.lo <= x.save && x.save <= x.hi));
+  // paid every 14 days: 26 or 27 paydays a year, and the months with a third one are flagged
+  assert.ok(N.byJob.every(j => j.paydays === 26 || j.paydays === 27));
+  assert.ok(N.extras.length >= 2);
+  for (const x of N.extras) assert.ok(N.months.find(m => m.label === x.label).counts.some(c => c === 3));
+  assert.ok(N.months[N.best.m ?? 0] && N.best.save >= N.worst.save);
+  // the same sheet opened in January: still a full model, planning the year you are in
+  const later = new Date(2027, 0, 20);
+  const M2 = buildAll(parsePlanner(demoSheets(TODAY), { today: later }), later);
+  assert.equal(M2.next.year, 2027);
+  assert.ok(M2.save && Number.isFinite(M2.save.safe));
+  assert.ok(M2.rolling.length >= 6);
+  assert.ok(M2.whatif.list.length === 3);
+});
+
+test('what if: each job and both, unemployment by the state’s formula', () => {
+  const p = parsePlanner(demoSheets(TODAY), { today: TODAY });
+  const M = buildAll(p, TODAY), W = M.whatif, B = W.base;
+  assert.equal(W.list.length, 3);
+  close(B.income - B.need, B.save, 0.02);
+  close(sumOf(B.perJob.map(j => j.month)) + B.cash, B.income, 0.02);
+  for (const s of W.list) {
+    close(s.income + s.lostIncome, B.income, 0.02);
+    close(B.need - s.income, s.gap, 0.02);
+    assert.ok(s.ui.weekly >= 0 && s.ui.weekly <= UI_RULES.CA.max);
+    close(s.gap - s.ui.monthly, s.gapUI, 0.02);
+    assert.equal(s.path.length, 12);
+  }
+  const both = W.list.find(s => s.lost.length === 2);
+  assert.equal(both.income, 0); close(both.gap, B.need, 0.02);
+  assert.equal(both.ui.weekly, both.ui.wba);          // nothing earned, so the whole benefit
+  assert.equal(both.hours, null);
+  // California: highest quarter ÷ 26, $40 to $450; the first $25 or 25% of part-time wages isn’t counted
+  const R = UI_RULES.CA;
+  assert.equal(R.free(80), 25); assert.equal(R.free(400), 100); assert.equal(R.max, 450); assert.equal(R.div, 26);
+  const one = W.list.find(s => s.lost.length === 1 && s.ui.keptWeekly > 0);
+  assert.equal(one.ui.weekly, Math.max(0, Math.round(one.ui.wba - (one.ui.keptWeekly - R.free(one.ui.keptWeekly)))));
+});
+
+test('ledger: cash before + in − out + dividends = cash after; net worth; runway', () => {
+  const raw = demoSheets(TODAY);
+  const hist = [
+    { name: 'History · Bank accounts', values: [
+      ['Month ending', 'Type', 'Account (as printed)', 'Share / last 4', 'Beginning balance', 'Ending balance', 'Change', 'Dividends', 'Fees', 'Notes', 'Source file'],
+      ['2026-09-30', 'Checking', 'Checking', '70', '100.00', '1,000.00', '', '', '', '', ''],
+      ['2026-09-30', 'Savings', 'Savings', '01', '0.00', '500.00', '', '0.10', '', '', ''],
+      ['2026-10-31', 'Checking', 'Checking', '70', '1,000.00', '1,200.00', '', '', '11.00', '', ''],
+      ['2026-10-31', 'Savings', 'Savings', '01', '500.00', '600.00', '', '0.25', '', '', ''],
+    ] },
+    { name: 'History · Loans & certificates', values: [
+      ['Month ending', 'Account (as printed)', 'ID', 'Beginning balance', 'Payments', 'Interest', 'Ending balance', 'APR %', 'Dividends', 'Notes', 'Source file'],
+      ['2026-10-31', 'Car Loan', '01', '10,000.00', '500.00', '50.00', '9,550.00', '6.00', '', 'new loan balance 12000.00', ''],
+      ['2026-10-31', '6-Month Cert', '40', '1,000.00', '', '', '1,003.00', '', '3.00', 'dividend rate 3.600%; matures 02/20/27', ''],
+    ] },
+    { name: 'History · Deposits', values: [
+      ['Month ending', 'Account', 'Share', 'Deposits in', 'Payroll', 'Cash & checks', 'From your own accounts', 'From family / joint owner', 'Other in', 'Withdrawals', 'Balance check', 'Notes'],
+      // checking: 2,300 in from work; 2,100 out, of which 100 went to savings and 1,000 into the certificate
+      ['2026-10-31', 'Checking', '70', '2,300.00', '2,000.00', '300.00', '', '', '', '2,100.00', 'ok', ''],
+      // savings: 100 from checking, and 1,500 that came in unlabelled and left again
+      ['2026-10-31', 'Savings', '01', '1,600.00', '', '', '100.00', '', '1,500.00', '1,500.00', 'ok', 'other_in = 1500.00 credit with no description in extracted text'],
+    ] },
+  ];
+  const M = buildAll(parsePlanner({ ...raw, sheets: [...raw.sheets, ...hist] }, { today: TODAY }), TODAY);
+  const L = M.ledger, x = L.months[0];
+  assert.equal(L.months.length, 1); assert.equal(x.label, 'Oct');
+  close(L.start, 1500); close(L.end, 2803);
+  close(x.in, 3800); close(x.toCert, 1000); close(x.out, 2500); close(x.certDiv, 3); close(x.change, 1303);
+  close(L.start + L.in - L.out + L.certDiv, L.end);
+  assert.equal(x.ok, true); assert.equal(L.okMonths, 1);
+  assert.equal(L.flags.length, 1); close(L.unexplained, 1500);
+  close(L.fees, 11); close(L.dividends, 3.35);
+  assert.ok(M.checks.list.some(c => c.tab === 'Bank' && /cash before/i.test(c.label) && c.ok));
+
+  const W = M.worth;
+  close(W.cash, 2803); close(W.loan, 9550); close(W.net, W.cash - W.loan - W.owed);
+  // next year starts from the bank, and the certificate’s date shows up
+  const N = M.next;
+  assert.ok(N.startCash != null); close(N.endCash - N.startCash, N.save, 0.1);
+  assert.ok(N.events.some(e => e.kind === 'cert' && e.date.getFullYear() === 2027 && e.date.getMonth() === 1));
+  assert.ok(N.loan && N.loan.end < N.loan.start);
+  // losing everything: all the cash, but only checking and savings are reachable today
+  const WI = M.whatif, both = WI.list.find(s => s.lost.length === 2);
+  close(WI.cash, 2803); close(WI.liquid, 1800); close(WI.locked, 1003);
+  close(both.runway, WI.cash / both.gap, 0.01);
+  assert.ok(both.path[11].cash < both.path[0].cash);
 });
