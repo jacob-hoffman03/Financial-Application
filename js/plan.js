@@ -5,8 +5,8 @@
    - what happens if a job goes away
    - checks: Stack's numbers next to the totals your sheets print themselves
    Pure functions; no DOM. */
-import { MONTHS, money, pct } from './format.js?v=2.0.0';
-import { build, payPlan } from './model.js?v=2.0.0';
+import { MONTHS, money, pct } from './format.js?v=2.1.0';
+import { build, payPlan } from './model.js?v=2.1.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);

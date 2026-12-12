@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=2.0.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=2.0.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=2.0.0';
-import { I } from './icons.js?v=2.0.0';
-import { face } from './cards.js?v=2.0.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=2.1.0';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=2.1.0';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=2.1.0';
+import { I } from './icons.js?v=2.1.0';
+import { face, creditCards, tipsYtd } from './cards.js?v=2.1.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -227,8 +227,59 @@ const worst = (list, f) => list.reduce((a, x) => (a == null || f(x) < f(a) ? x :
 /* ---------------- pages per card: Past · Now · Ahead ---------------- */
 function buildPages(card, M) {
   const b = builder();
-  const fn = { flow, income, bills, score, credit, accounts }[card.kind];
+  const fn = { flow: savings, income: incomeTips, bills, score, credit, accounts, creditAll }[card.kind];
   return fn(card, M, b).map(h => b.page(h));
+}
+
+/* ---- combined cards: one card, several planners stacked under small headings ---- */
+const comboH = (t, color) => `<div class="combo-h" style="--hc:${color}"><i></i>${esc(t)}</div>`;
+function stackPages(parts) {
+  const out = ['', '', ''], list = parts.filter(Boolean);
+  list.forEach(([title, color, pages]) => pages.forEach((h, i) => { out[i] += (list.length > 1 ? comboH(title, color) : '') + h; }));
+  return out;
+}
+function savings(card, M, b) {
+  return stackPages([
+    ['Save plan', CAT.flow, flow(card, M, b)],
+    M.accounts && ['Accounts', CAT.cash, accounts(card, M, b)],
+  ]);
+}
+function incomeTips(card, M, b) {
+  const pages = income(card, M, b);
+  pages[1] += tipsBlock(M);
+  return pages;
+}
+function tipsBlock(M) {
+  const ytd = tipsYtd(M), th = M.ytd.takeHome, SH = M.shifts;
+  const monthsIn = Math.max(1, M.months.filter(m => !m.future && m.total > 0).length);
+  const list = [
+    { icon: I.bill, color: CAT.income, t: 'Tips this year', s: th ? `${pct(ytd / th)} of your take-home` : '', v: money(ytd) },
+    { icon: I.pay, color: CAT.income, t: 'A typical month', s: `Across ${monthsIn} months`, v: money(ytd / monthsIn), vs: '/ month' },
+    ...M.jobs.map(j => {
+      const t = sum((j.actual || []).filter(s => s.date.getFullYear() === M.year).map(s => s.tips));
+      return t > 0 ? { icon: I.income, color: CAT.income, t: j.name, s: j.role || '', v: money(t) } : null;
+    }).filter(Boolean),
+  ];
+  if (SH?.totals?.n) {
+    const T = SH.totals, top = best(SH.byDay || [], d => d.tips);
+    list.push({ icon: I.trend, color: CAT.flow, t: 'Per shift', s: `${T.n} shifts · ${pct(T.tipPct, 1)} of what you sold`, v: money(T.tips / T.n) });
+    if (top) list.push({ icon: I.calendar || I.pay, color: CAT.flow, t: `Best night: ${top.day}`, s: `${top.n} shifts`, v: money(top.tips), vs: 'a shift' });
+  }
+  return `<div class="block"><h2>Tips</h2>${rows(list)}</div>`;
+}
+function creditAll(card, M, b) {
+  const cc = creditCards(M);
+  const live = M.cards.filter(c => c.current), bal = sum(live.map(c => c.current.balance)), lim = sum(live.map(c => c.current.limit));
+  const sum0 = cc.length > 1 ? `<div class="block"><h2>Every card</h2>${rows(cc.map(x => {
+    const c = x.card, cur = c.current;
+    return { icon: I.credit, color: CAT.credit, t: c.name, s: cur ? `${pct(cur.util, cur.util > 0 && cur.util < 0.01 ? 2 : 1)} used of ${money(cur.limit)}` : 'New card', v: money(cur ? cur.balance : 0, true) };
+  }))}${lim ? note(`All together: ${money(bal, true)} of ${money(lim)}, ${pct(bal / lim, 1)} used.`) : ''}</div>` : '';
+  const out = stackPages([
+    M.fico.last && ['Credit score', CAT.score, score(card, M, b)],
+    ...cc.map(x => [x.title, CAT.credit, credit(x, M, b)]),
+  ]);
+  out[1] = sum0 + out[1];
+  return out;
 }
 
 /* ---- The save plan (home and Monthly Flow) ---- */

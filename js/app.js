@@ -1,20 +1,20 @@
 /* Stack: boot, the home screen, settings. */
-import { parsePlanner } from './parse.js?v=2.0.0';
-import { CAT, scoreBand } from './model.js?v=2.0.0';
-import { buildAll } from './plan.js?v=2.0.0';
-import { yearView, nextView, whatifView } from './views.js?v=2.0.0';
-import { demoSheets } from './demo.js?v=2.0.0';
-import { Deck } from './deck.js?v=2.0.0';
-import { walletCards, face } from './cards.js?v=2.0.0';
-import { openPanel, isOpen, savePlan } from './panel.js?v=2.0.0';
-import { spark } from './charts.js?v=2.0.0';
-import { money, signed, esc, ago, longToday, signedInt, monthYear } from './format.js?v=2.0.0';
-import { I } from './icons.js?v=2.0.0';
-import * as sync from './sync.js?v=2.0.0';
+import { parsePlanner } from './parse.js?v=2.1.0';
+import { CAT, scoreBand } from './model.js?v=2.1.0';
+import { buildAll } from './plan.js?v=2.1.0';
+import { yearView, nextView, whatifView } from './views.js?v=2.1.0';
+import { demoSheets } from './demo.js?v=2.1.0';
+import { Deck } from './deck.js?v=2.1.0';
+import { walletCards, face } from './cards.js?v=2.1.0';
+import { homeHTML, profileHTML, addSheetHTML, getLog, demoLog, addEntry, removeEntry, clearLog, logCsv, KINDS } from './hud.js?v=2.1.0';
+import { openPanel, isOpen, savePlan } from './panel.js?v=2.1.0';
+import { money, signed, esc, ago, longToday } from './format.js?v=2.1.0';
+import { I } from './icons.js?v=2.1.0';
+import * as sync from './sync.js?v=2.1.0';
 
 const $ = s => document.querySelector(s);
-const VERSION = '2.0.0';
-const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '', tab: 'now', scenario: null };
+const VERSION = '2.1.0';
+const state = { M: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '', tab: 'home', plan: 'save', scenario: null };
 
 const deck = new Deck($('#deck'), {
   onOpen: (card, el) => openPanel(card, el, state.M, { onClose: applyPending }),
@@ -67,43 +67,131 @@ async function refresh({ manual = false } = {}) {
   }
 }
 
-/* ---------------- home ---------------- */
+/* ---------------- render ---------------- */
+function log() {
+  const mine = getLog();
+  return { list: mine.length || state.source !== 'demo' ? mine : demoLog(state.M), demo: !mine.length && state.source === 'demo' };
+}
 function render() {
   const M = state.M;
   state.cards = walletCards(M);
   deck.set(state.cards, c => face(c, M));
   paintDots(deck.order[0]);
-  $('#home').innerHTML = homeHTML(M);
+  paintHome();
+  $('#walletList').innerHTML = walletListHTML(M);
   if (!$('#libWrap').hidden) { closeLibrary(); }
   paintTabs();
-  if (state.tab !== 'now') paintView();
+  if (state.tab === 'plan') paintView();
+  if (state.tab === 'profile') paintProfile();
   paintSync();
 }
-
-/* ---------------- sections: the wallet, this year, next year, what if ---------------- */
-function tabs() {
-  const M = state.M, y = M ? M.year : new Date().getFullYear(), n = M?.next ? M.next.year : y + 1;
-  return [['now', 'Now', I.home], ['year', String(y), I.sheet], ['next', String(n), I.trend], ['whatif', 'What if', I.shield]];
+function paintHome() {
+  const L = log();
+  const banner = state.source === 'demo' ? `<button class="connect" type="button" data-settings>
+      <span class="cn-ic">${I.sheet}</span>
+      <span class="cn-t">${bannerText()}</span>
+      <span class="cn-go">${I.chev}</span></button>` : '';
+  $('#tabHome').innerHTML = homeHTML(state.M, L.list, { demo: L.demo, banner }) + footHTML();
 }
+function paintProfile() {
+  const L = log();
+  $('#tabProfile').innerHTML = profileHTML(state.M, L.list, { source: state.source, title: state.title, syncedAgo: ago(state.syncedAt), version: VERSION, demo: L.demo });
+}
+
+/* ---------------- tabs: Home · Wallet · + · Plan · Profile ---------------- */
+const TABS = [['home', 'Home', I.home], ['wallet', 'Wallet', I.wallet], ['add', '', I.plus], ['plan', 'Plan', I.plan], ['profile', 'Profile', I.user]];
+const TITLES = { home: 'Savings', wallet: 'Wallet', plan: 'Plan', profile: 'Profile' };
 function paintTabs() {
-  $('#tabbar').innerHTML = tabs().map(([id, label, icon]) => `<button type="button" data-tab="${id}" class="${state.tab === id ? 'on' : ''}" aria-current="${state.tab === id ? 'page' : 'false'}">${icon}<span>${esc(label)}</span></button>`).join('');
+  $('#tabbar').innerHTML = TABS.map(([id, label, icon]) => id === 'add'
+    ? `<button type="button" data-tab="add" class="tb-add" aria-label="Add an entry">${icon}</button>`
+    : `<button type="button" data-tab="${id}" class="${state.tab === id ? 'on' : ''}" aria-current="${state.tab === id ? 'page' : 'false'}">${icon}<span>${esc(label)}</span></button>`).join('');
+}
+function planTabs() {
+  const M = state.M, y = M ? M.year : new Date().getFullYear(), n = M?.next ? M.next.year : y + 1;
+  return [['save', 'Save plan'], ['year', String(y)], ['next', String(n)], ['whatif', 'What if']].filter(([id]) => id !== 'save' || M.save);
 }
 function paintView() {
-  const M = state.M, v = $('#view');
-  const el = state.tab === 'year' ? yearView(M) : state.tab === 'next' ? nextView(M) : whatifView(M, state.scenario);
+  const M = state.M, v = $('#view'), pt = planTabs();
+  if (!pt.some(([id]) => id === state.plan)) state.plan = pt[0][0];
+  const i = pt.findIndex(([id]) => id === state.plan);
+  let el;
+  if (state.plan === 'save') {
+    el = document.createElement('div');
+    el.className = 'view';
+    el.innerHTML = `<div class="vhead"><h2>Save plan</h2><span>How much you can save every month, and how</span></div>` + savePlan(M);
+  } else el = state.plan === 'year' ? yearView(M) : state.plan === 'next' ? nextView(M) : whatifView(M, state.scenario);
+  el.insertAdjacentHTML('afterbegin', `<div class="seg sc plan-seg" role="tablist" style="--n:${pt.length}">${pt.map(([id, l]) => `<button type="button" role="tab" data-plan="${id}" class="${id === state.plan ? 'on' : ''}" aria-selected="${id === state.plan}">${esc(l)}</button>`).join('')}<i class="seg-ind" style="transform:translateX(${i * 100}%)"></i></div>`);
   el.insertAdjacentHTML('beforeend', footHTML());
   v.replaceChildren(el);
 }
 function setTab(id) {
   if (!state.M) return;
+  if (id === 'add') return openAdd();
   state.tab = id;
-  $('#tabNow').hidden = id !== 'now';
-  $('#view').hidden = id === 'now';
+  $('#tabHome').hidden = id !== 'home';
+  $('#tabWallet').hidden = id !== 'wallet';
+  $('#view').hidden = id !== 'plan';
+  $('#tabProfile').hidden = id !== 'profile';
+  $('#pageTitle').textContent = TITLES[id];
   paintTabs();
-  if (id !== 'now') paintView(); else $('#view').replaceChildren();
+  if (id === 'plan') paintView(); else $('#view').replaceChildren();
+  if (id === 'profile') paintProfile();
+  if (id === 'wallet') deck.measure();
   window.scrollTo(0, 0);
 }
 const footHTML = () => `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Stack ${VERSION}</p>`;
+
+/* the wallet's cards as a list under the deck, one tap to open */
+function walletListHTML(M) {
+  const line = {
+    flow: () => [M.save ? `Save ${money(Math.max(0, M.save.safe))} a month` : `${signed(M.left.mid)} left a month`, M.accounts ? `Cash ${money(M.accounts.cash)}` : 'Plan, kept, ahead', CAT.flow, I.save],
+    income: () => [`${money(M.ytd.takeHome)} take-home in ${M.year}`, `${M.jobs.length} job${M.jobs.length === 1 ? '' : 's'} · paydays and tips`, CAT.income, I.income],
+    bills: () => [`${money(M.billsMonthly)} a month in bills`, M.save ? `${money(M.save.spend)} a month more on cards` : 'By group, next 12 months', CAT.bills, I.bills],
+    creditAll: () => [M.fico.last ? `Score ${M.fico.last.score} · ${scoreBand(M.fico.last.score)}` : `${M.cards.length} cards`, (() => { const live = M.cards.filter(c => c.current), bal = live.reduce((a, c) => a + (c.current.balance || 0), 0), lim = live.reduce((a, c) => a + (c.current.limit || 0), 0);
+      return `${M.cards.length} card${M.cards.length === 1 ? '' : 's'}${lim ? ` · ${((bal / lim) * 100).toFixed(1)}% used` : ''}`; })(), CAT.credit, I.credit],
+  };
+  return `<div class="block wl"><h2>Your cards</h2><div class="rows">${state.cards.map(c => {
+    const [t, s2, color, icon] = line[c.kind]();
+    return `<button class="r r-btn" type="button" data-open="${c.id}"><span class="r-ic" style="--hc:${color}">${icon}</span>
+      <span class="r-t"><b>${esc(c.title)}</b><span>${esc(t)} · ${esc(s2)}</span></span><span class="r-v r-go">${I.chev}</span></button>`;
+  }).join('')}</div></div>`;
+}
+
+/* ---------------- the + sheet: log a save, tips or spending ---------------- */
+function openAdd(kind = 'save') {
+  const wrap = $('#sheetWrap');
+  wrap.innerHTML = addSheetHTML(kind);
+  wrap.hidden = false;
+  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
+  const close = () => { wrap.classList.remove('open'); setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; }, 380); };
+  wrap.querySelectorAll('[data-dismiss]').forEach(b => (b.onclick = close));
+  let cur = kind;
+  const seg = wrap.querySelector('.add-seg');
+  seg.onclick = e => {
+    const b = e.target.closest('[data-kind]');
+    if (!b) return;
+    cur = b.dataset.kind;
+    const ks = Object.keys(KINDS), i = ks.indexOf(cur);
+    seg.querySelectorAll('[data-kind]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-selected', x === b); });
+    seg.querySelector('.seg-ind').style.transform = `translateX(${i * 100}%)`;
+    $('#aNote').placeholder = cur === 'save' ? 'Payday move' : cur === 'tip' ? 'Friday dinner shift' : 'Groceries';
+  };
+  setTimeout(() => $('#aAmt')?.focus(), 420);
+  $('#aGo').onclick = () => {
+    const amount = parseFloat(String($('#aAmt').value).replace(/[$,\s]/g, ''));
+    if (!(amount > 0)) return toast('Enter an amount.');
+    const date = $('#aDate').value || new Date().toISOString().slice(0, 10);
+    addEntry({ kind: cur, amount, note: $('#aNote').value.trim(), date });
+    close();
+    repaintLog();
+    toast(`${KINDS[cur].label}: ${money(amount, true)} added`);
+  };
+  $('#aAmt').onkeydown = e => { if (e.key === 'Enter') $('#aGo').click(); };
+}
+function repaintLog() {
+  paintHome();
+  if (state.tab === 'profile') paintProfile();
+}
 
 function paintDots(front) {
   const box = $('#dots');
@@ -116,51 +204,10 @@ function paintDots(front) {
   [...box.children].forEach((b, i) => { b.classList.toggle('on', i === front); b.setAttribute('aria-selected', i === front); });
 }
 
-function tile({ cat, name, val, unit, line, tone = 'flat', sp, open }) {
-  return `<button class="tile" style="--hc:${CAT[cat]}" data-open="${open}" type="button">
-    <span class="tl-name">${esc(name)}<i>›</i></span>
-    <span class="tl-val"><b>${val}</b><span>${esc(unit)}</span></span>
-    <span class="tl-line t-${tone}">${esc(line)}</span>${sp}</button>`;
-}
-
-function homeHTML(M) {
-  const shown = M.months.filter(m => !m.future);
-  const lefts = shown.map(m => (m.total > 0 ? m.total - M.billsMonthly : null));
-  let h = '';
-  if (state.source === 'demo') {
-    h += `<button class="connect" type="button" data-settings>
-      <span class="cn-ic">${I.sheet}</span>
-      <span class="cn-t">${bannerText()}</span>
-      <span class="cn-go">${I.chev}</span></button>`;
-  }
-  h += `<div class="tiles">`
-    + tile({ cat: 'income', name: 'Take-home', val: money(M.avgMonth), unit: '/mo', line: M.trend != null ? `${M.trend >= 0 ? '▲' : '▼'} ${money(Math.abs(M.trend))} vs before` : 'last 6 months', tone: M.trend >= 0 ? 'up' : 'down', sp: spark(shown.map(m => m.total || null), { bars: true }), open: 'income' })
-    + tile({ cat: 'bills', name: 'Bills', val: money(M.billsMonthly), unit: '/mo', line: M.save ? `${Math.round((M.billsMonthly / M.save.typical) * 100)}% of a typical month` : M.sc.mid ? `${Math.round((M.billsMonthly / M.sc.mid) * 100)}% of a Mid month` : '', sp: spark(M.bills.groups.filter(g => !g.future).flatMap(g => g.items.map(i => i.amount)).sort((a, b) => b - a), { bars: true }), open: 'bills' })
-    + (M.accounts
-      ? tile({ cat: 'cash', name: 'Cash', val: money(M.accounts.cash), unit: '', line: M.accounts.months != null ? `${M.accounts.months.toFixed(1)} months of bills` : monthYear(M.accounts.asOf), tone: M.accounts.months >= 6 ? 'up' : 'down', sp: spark(M.accounts.series.slice(-12).map(m => m.total)), open: 'accounts' })
-      : M.save ? tile({ cat: 'bills', name: 'Spending', val: money(M.save.spend), unit: '/mo', line: 'on cards, beyond bills', sp: spark((M.spend?.list || []).slice(-12).map(x => x.total), { bars: true }), open: 'bills' })
-      : tile({ cat: 'flow', name: 'Left over', val: signed(M.left.mid), unit: '/mo', line: `${signed(M.left.mid * 12)} a year`, tone: M.left.mid >= 0 ? 'up' : 'down', sp: spark(lefts, { bars: true }), open: 'flow' }))
-    + (M.fico.last ? tile({ cat: 'score', name: 'Credit score', val: String(M.fico.last.score), unit: scoreBand(M.fico.last.score), line: `${signedInt(M.fico.delta)} last month`, tone: M.fico.delta >= 0 ? 'up' : 'down', sp: spark(M.fico.actual.map(x => x.score)), open: 'score' }) : '')
-    + `</div>`;
-
-  // the save plan: one number, the rule that gets there, where the money goes
-  h += savePlan(M, { home: true });
-  // where the rest lives
-  const N = M.next, W = M.whatif, C = M.checks, worst = W ? [...W.list].filter(x => x.lost.length === 1).sort((a, z) => z.gap - a.gap)[0] : null;
-  const go = (tab, icon, color, t, s, v) => `<button class="r r-btn" type="button" data-tab="${tab}"><span class="r-ic" style="--hc:${color}">${icon}</span>
-    <span class="r-t"><b>${esc(t)}</b><span>${esc(s)}</span></span><span class="r-v"><b>${esc(v)}</b></span></button>`;
-  h += `<div class="block"><h2>The bigger picture</h2><div class="rows">`
-    + go('year', I.sheet, CAT.cash, `${M.year}, added up`, M.ledger ? `Kept ${money(M.ledger.change)} · ${C.ok} of ${C.total} sheet totals match` : `${money(M.ytd.takeHome)} take-home so far`, M.worth ? signed(M.worth.net) : money(M.ytd.takeHome))
-    + (N ? go('next', I.trend, CAT.flow, `Plan for ${N.year}`, `${money(N.income)} in · save about ${money(N.save / 12)} a month`, money(N.save)) : '')
-    + (worst ? go('whatif', I.shield, worst.gap > 0 ? CAT.score : CAT.flow, `If you lose ${worst.lost[0]}`, worst.gap > 0 ? (worst.runway != null ? `Cash lasts about ${worst.runway.toFixed(1)} months` : 'Bills and spending aren’t covered') : 'Bills and spending stay covered', worst.gap > 0 ? `−${money(worst.gap)}/mo` : `+${money(-worst.gap)}/mo`) : '')
-    + `</div></div>`;
-  h += footHTML();
-  return h;
-}
-
 function openById(id) { openIndex(state.cards.findIndex(c => c.id === id)); }
 function openIndex(ci) {
   if (ci < 0 || !state.cards[ci]) return;
+  if (state.tab !== 'wallet') setTab('wallet');
   const p = deck.order.indexOf(ci);
   const go = () => openPanel(state.cards[ci], deck.els[ci], state.M, { onClose: applyPending });
   if (p === 0) return go();
@@ -310,11 +357,14 @@ $('#libBtn').onclick = () => openLibrary();
 $('#dots').onclick = e => { const b = e.target.closest('[data-ci]'); if (b) deck.goTo(+b.dataset.ci); };
 $('#tabbar').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) setTab(b.dataset.tab); };
 $('#view').addEventListener('click', e => {
+  const pb = e.target.closest('[data-plan]');
+  if (pb) { state.plan = pb.dataset.plan; paintView(); window.scrollTo(0, 0); return; }
   const sc = e.target.closest('[data-sc]');
   if (sc) { state.scenario = sc.dataset.sc; const y = window.scrollY; paintView(); window.scrollTo(0, y); }
 });
-$('#home').addEventListener('click', e => {
+function onPageClick(e) {
   if (e.target.closest('[data-settings]')) return openSettings();
+  if (e.target.closest('[data-add]')) return openAdd();
   const tb = e.target.closest('[data-tab]');
   if (tb) return setTab(tb.dataset.tab);
   const more = e.target.closest('[data-more]');
@@ -326,6 +376,31 @@ $('#home').addEventListener('click', e => {
   }
   const o = e.target.closest('[data-open]');
   if (o) openById(o.dataset.open);
+}
+$('#tabHome').addEventListener('click', onPageClick);
+$('#walletList').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]');
+  if (o) { window.scrollTo({ top: 0, behavior: 'smooth' }); openById(o.dataset.open); }
+});
+$('#tabProfile').addEventListener('click', e => {
+  if (e.target.closest('[data-settings]')) return openSettings();
+  const d = e.target.closest('[data-del]');
+  if (d) { removeEntry(d.dataset.del); repaintLog(); return toast('Entry deleted'); }
+  if (e.target.closest('[data-export]')) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([logCsv(getLog())], { type: 'text/csv' }));
+    a.download = 'stack-log.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    return;
+  }
+  const c = e.target.closest('[data-clear]');
+  if (c) {
+    if (c.dataset.sure) { clearLog(); repaintLog(); return toast('Log cleared'); }
+    c.dataset.sure = '1';
+    c.textContent = 'Tap again to clear';
+    setTimeout(() => { if (c.isConnected) { delete c.dataset.sure; c.textContent = 'Clear log'; } }, 3000);
+  }
 });
 const hint = $('#hint');
 if (localStorage.getItem('stack.hinted')) hint.remove();

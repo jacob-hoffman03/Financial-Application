@@ -17,8 +17,8 @@
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Stack — Financial Application</title>
-<link rel="stylesheet" href="styles.css?v=2.0.0">
-<script type="module" src="js/app.js?v=2.0.0"></script>
+<link rel="stylesheet" href="styles.css?v=2.1.0">
+<script type="module" src="js/app.js?v=2.1.0"></script>
 </head>
 <body>
 <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -26,7 +26,7 @@
   <header class="top">
     <div>
       <div class="eyebrow" id="today"></div>
-      <h1 class="brand">Stack</h1>
+      <h1 class="brand" id="pageTitle">Savings</h1>
     </div>
     <div class="top-r">
       <button class="icon-btn" id="syncBtn" type="button" aria-label="Sync"></button>
@@ -34,7 +34,9 @@
     </div>
   </header>
 
-  <div id="tabNow">
+  <div id="tabHome"></div>
+
+  <div id="tabWallet" hidden>
   <section class="wallet" aria-label="Wallet">
     <div class="wallet-back"></div>
     <div class="deck" id="deck"></div>
@@ -46,10 +48,11 @@
     <button class="pill-btn" id="libBtn" type="button" aria-haspopup="dialog">Library</button>
   </div>
   <p class="hint" id="hint">Swipe the top card to shuffle · tap it to open</p>
-
-  <div id="home"></div>
+  <div id="walletList"></div>
   </div>
+
   <div id="view" hidden></div>
+  <div id="tabProfile" hidden></div>
 </main>
 <nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
 <div class="panel" id="panel" hidden></div>
