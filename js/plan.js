@@ -3,10 +3,10 @@
    - the shift log: sales, tips and voids per shift for a tipped job
    - next year, month by month
    - what happens if a job goes away
-   - checks: Stack's numbers next to the totals your sheets print themselves
+   - checks: Wallet's numbers next to the totals your sheets print themselves
    Pure functions; no DOM. */
-import { MONTHS, money, pct } from './format.js?v=2.1.0';
-import { build, payPlan } from './model.js?v=2.1.0';
+import { MONTHS, money, pct } from './format.js?v=3.0.0';
+import { build, payPlan } from './model.js?v=3.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -301,7 +301,7 @@ function buildWhatIf(M) {
   return { list, base: { income: baseIncome, need, bills, spend, save: r2(baseIncome - need), perJob: jobs.map(x => ({ name: x.j.name, month: per(x.ji), perHour: x.r.perHour })), cash: M.cashAvg }, liquid, locked, unlock, cash: A ? A.cash : null, state, rule };
 }
 
-/* ---------- checks: the totals your sheets print, next to Stack's own sums ---------- */
+/* ---------- checks: the totals your sheets print, next to Wallet's own sums ---------- */
 function buildChecks(M, p) {
   const C = [], H = M.history, B = p.bills, m2 = v => money(v, true);
   const add = (tab, label, sheet, app, { tol = 0.011, fmt = m2, note = '' } = {}) => {

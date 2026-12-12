@@ -1,28 +1,55 @@
-# Stack: Financial Application
+# Wallet: Financial Application
 
-A savings HUD for your money. **Home** is one thing: how much you've saved this month, drawn as
-rings the way a calorie tracker draws a day, with small panels for what feeds it (pay, tips,
-spending, your next move). Your cards live in the **Wallet**: swipe the top card to shuffle it,
-tap one and it lifts out into its planner, in three tabs: **Past**, **Now** and **Ahead**.
+Last month's savings, scored. Live balances are too scattered across accounts to trust mid-month,
+so Wallet works off **finished months**: once a month ends it reads what your Google Sheet says you
+earned, paid and kept, and scores how you did against your save goal.
 
 Built for iPhone: open it in Safari, **Share → Add to Home Screen**, and it runs full-screen like an
-app. It reads your own **Google Sheet** planner, so when you update the sheet, Stack updates too.
+app. It reads your own **Google Sheet** planner, so when you update the sheet, Wallet updates too.
 
 **Live:** https://jacob-hoffman03.github.io/Financial-Application/
 
-## Five buttons
+## The bar
 
-The bar at the bottom:
+**Home** on the left, **Profile** on the right, and in the middle a round **wallet** button with
+**Plan** joined underneath it.
 
-| Button | What it does |
-|---|---|
-| **Home** | Savings only: three rings (this month's saves against the goal, the year, and your emergency fund or spending room), `Goal − Saved = Left`, panels for pay, tips, spending and your next move, this month's moves and your latest entries |
-| **Wallet** | The cards, combined into four: **Savings** (save plan + accounts), **Income & Tips**, **Bills & Spending**, **Credit** (score + every card) |
-| **+** | Log a save, cash tips or spending. Kept only on your phone; it fills the rings |
-| **Plan** | Save plan · this year 1:1 · next year · what if |
-| **Profile** | Credit score, take-home, pay per hour, tips, taxes, your jobs and shifts, your log (export CSV, delete), the Google Sheet connection |
+### Home: monthly savings
 
-### This year, 1:1
+- **Month strip**: Jan to Dec, six at a time. Each finished month shows its score; the running month
+  is dotted until it ends. Home opens on the last finished month.
+- **The gauge**: what you saved that month against the goal. The goal sits two thirds of the way
+  round, so a good month can run ahead of it. The three inner segments are the month's medals, and
+  the score runs along the bottom.
+- **Medals**: *Goal* (saved the goal), *Covered* (pay covered bills and spending), *Lean* (card
+  spending at or under your usual).
+- **Saved**: the change in checking, savings and your certificate when the history sheet has bank
+  statements for that month; otherwise take-home minus bills minus card spending beyond bills.
+- **Score**: saved ÷ goal, up to 100. The goal is your sheet's own savings goal (else the plan's
+  safe-to-save amount).
+- **Progress**: every finished month's score and medals. **Gain or lose**: against the month before,
+  what changed and what to improve. **Money flow**: where that month's take-home went.
+- **Tiles**: income, bills, spending and tips for the month, each against your usual.
+- **Dashboards**: Savings, Income, Spending, Bills, Credit and the year in review, each folded up
+  with a graph inside.
+
+### Wallet
+
+The wallet button pulls up the library: one **Gross & Net** card on top, your credit cards under it.
+Tap a card and it lifts out into its planner (Past · Now · Ahead).
+
+### Plan
+
+What's ahead: the save plan, the next months, next year, and what if you lose a job.
+
+### Profile
+
+Light, dark or automatic mode and an accent colour; the Google Sheet and history sheet; sync;
+exports (monthly scores as CSV, everything Wallet read as JSON).
+
+## In detail
+
+### The year in review (a Home dashboard)
 
 - **Where every dollar went**: cash on January 1 + pay deposited + cash and checks + other deposits
   − money out + certificate dividends = cash now, from the bank statements, month by month.
@@ -35,7 +62,7 @@ The bar at the bottom:
   your hold.
 - **What you owe / what you have**: loan, every card with APR and minimum due, checking, savings,
   certificate, fees and dividends, and net worth.
-- **Sheet check**: Stack adds up your rows itself and compares with every total your sheets print
+- **Sheet check**: Wallet adds up your rows itself and compares with every total your sheets print
   (bills, paystubs, running totals, card balances rolling forward, shift totals, bank balances,
   yearly summaries). Anything that doesn't match is listed first.
 
@@ -73,10 +100,10 @@ that breaks even, extra hours at the job you keep, and the first week's steps.
 
 It's checked against what your accounts really kept over the same months.
 
-## The cards
+## The planners
 
-Each wallet card stacks the planners below it: **Savings** = Save Plan + Accounts, **Income & Tips** =
-Income plus a Tips section, **Bills & Spending** = Bills, **Credit** = Credit Score + each credit card.
+The wallet holds **Gross & Net** (Income plus a Tips section) and each credit card. Home's dashboards
+open the others: **Savings** (Save Plan + Accounts), **Bills & Spending** and **Credit** (score + every card).
 
 | Planner | Past | Now | Ahead |
 |---|---|---|---|
@@ -97,7 +124,7 @@ Until a sheet is connected it shows made-up demo data, so the app never looks em
 
 ## Connect your Google Sheet
 
-Stack reads the planner through a tiny read-only Apps Script that you add to the spreadsheet. On a
+Wallet reads the planner through a tiny read-only Apps Script that you add to the spreadsheet. On a
 computer:
 
 1. Open the planner in Google Sheets → **Extensions → Apps Script**.
@@ -105,15 +132,15 @@ computer:
    **Copy script** button), and change `KEY` to a long passphrase only you know.
 3. **Deploy → New deployment → Web app.** Execute as **Me**, access **Anyone**. Deploy and allow
    access.
-4. Copy the **Web app URL** (ends in `/exec`). On your phone, open Stack → Settings, paste the URL
+4. Copy the **Web app URL** (ends in `/exec`). On your phone, open Wallet → Settings, paste the URL
    and your key → **Connect**.
 
-Stack syncs when you open it (or tap the sync button). After you edit the script later, use
+Wallet syncs when you open it (or tap the sync button). After you edit the script later, use
 **Deploy → Manage deployments → Edit → New version** so the link keeps working.
 
 ### What the sheet should look like
 
-Stack finds tabs by name and reads the rows the way your planner lays them out:
+Wallet finds tabs by name and reads the rows the way your planner lays them out:
 
 - **Bills**: groups of bills (`Total (Car)` rows, items with an amount and the card that pays them,
   `^` marks an estimate; `Total (X) Future Use` groups are ignored), `Net Bills`, and
@@ -141,8 +168,8 @@ Blank or merged cells, extra tabs and tab order don't matter.
 
 - This repository holds **no personal data**: only the app, the bridge script, and demo numbers
   that are invented.
-- Your web app link, key, the last copy of your sheet and your **+** log are stored **only on your
-  phone** (browser storage). Settings → **Disconnect** erases the link, key and sheet copy; Profile → **Clear log** erases the log.
+- Your web app link, key, the last copy of your sheet and your look settings are stored **only on your
+  phone** (browser storage). Settings → **Disconnect** erases the link, key and sheet copy;
 - The page can only talk to Google's Apps Script domain (enforced by its Content Security Policy).
   No analytics, no third-party scripts.
 - The script only reads. Anyone without both the link and the key gets nothing back.

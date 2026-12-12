@@ -1,4 +1,4 @@
-/* Reads the planner spreadsheet into Stack's model.
+/* Reads the planner spreadsheet into Wallet’s model.
 
    Input is what the Apps Script bridge sends: { title, sheets: [{ name, values }] }, where
    values is the sheet's getDisplayValues(): one array of strings per row, '' wherever a cell
@@ -432,7 +432,7 @@ export function parseShifts(values) {
       cats: cats.map(c => num(r[c.i]) || 0),
     });
   }
-  // the sheet's own grand total, to check Stack's sums against
+  // the sheet's own grand total, to check Wallet's sums against
   for (const r of rows.slice(end)) {
     const c = compact(r);
     if (!/^total/i.test(c[0] || '')) continue;

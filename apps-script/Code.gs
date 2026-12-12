@@ -1,7 +1,7 @@
 /**
- * Stack: Google Sheet bridge (read-only)
+ * Wallet: Google Sheet bridge (read-only)
  *
- * Lets the Stack app on your phone read this spreadsheet. It only reads: nothing here changes
+ * Lets the Wallet app on your phone read this spreadsheet. It only reads: nothing here changes
  * your sheet. Only someone who knows both the web app link and your KEY gets an answer.
  *
  * Set up (about 3 minutes, on a computer):
@@ -13,7 +13,7 @@
  *       Who has access: Anyone
  *     Deploy, then allow access when Google asks (it's your own script).
  *  5. Copy the Web app URL (it ends in /exec).
- *  6. In Stack: Settings → paste the URL and your KEY → Connect.
+ *  6. In Wallet: Profile → Google Sheet → paste the URL and your KEY → Connect.
  *
  * After editing this script later, use Deploy → Manage deployments → edit → Version: New version,
  * so the same link keeps working.
@@ -32,7 +32,7 @@ function doPost(e) {
 
 /* Opening the link in a browser just says it's running; it never returns your numbers. */
 function doGet() {
-  return reply_({ ok: false, error: 'Stack bridge is running. Open it from the Stack app.' });
+  return reply_({ ok: false, error: 'Wallet bridge is running. Open it from the Wallet app.' });
 }
 
 function read_(key) {

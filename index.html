@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<!-- Stack runs only its own files. The one outside address it may talk to is your own Google Sheet
+<!-- Wallet runs only its own files. The one outside address it may talk to is your own Google Sheet
      bridge (Apps Script), and only after you connect it in Settings. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
@@ -10,51 +10,32 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Stack">
-<meta name="theme-color" content="#000000">
-<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-title" content="Wallet">
+<meta name="theme-color" content="#5b5cf0">
+<meta name="color-scheme" content="light dark">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<title>Stack — Financial Application</title>
-<link rel="stylesheet" href="styles.css?v=2.1.0">
-<script type="module" src="js/app.js?v=2.1.0"></script>
+<title>Wallet</title>
+<link rel="stylesheet" href="styles.css?v=3.0.0">
+<script type="module" src="js/app.js?v=3.0.0"></script>
 </head>
 <body>
-<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
 <main class="app" id="app">
-  <header class="top">
+  <header class="top" id="top" hidden>
     <div>
       <div class="eyebrow" id="today"></div>
-      <h1 class="brand" id="pageTitle">Savings</h1>
+      <h1 class="brand" id="pageTitle">Plan</h1>
     </div>
     <div class="top-r">
       <button class="icon-btn" id="syncBtn" type="button" aria-label="Sync"></button>
-      <button class="icon-btn" id="setBtn" type="button" aria-label="Settings"></button>
     </div>
   </header>
-
   <div id="tabHome"></div>
-
-  <div id="tabWallet" hidden>
-  <section class="wallet" aria-label="Wallet">
-    <div class="wallet-back"></div>
-    <div class="deck" id="deck"></div>
-    <div class="pocket" aria-hidden="true"><i class="stitch"></i></div>
-  </section>
-
-  <div class="deck-ctl">
-    <div class="dots" id="dots" role="tablist" aria-label="Cards"></div>
-    <button class="pill-btn" id="libBtn" type="button" aria-haspopup="dialog">Library</button>
-  </div>
-  <p class="hint" id="hint">Swipe the top card to shuffle · tap it to open</p>
-  <div id="walletList"></div>
-  </div>
-
   <div id="view" hidden></div>
   <div id="tabProfile" hidden></div>
 </main>
-<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<nav class="fbar" id="tabbar" aria-label="Sections"></nav>
 <div class="panel" id="panel" hidden></div>
 <div class="sheet-wrap" id="sheetWrap" hidden></div>
 <div class="lib-wrap" id="libWrap" hidden></div>
