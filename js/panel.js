@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=3.0.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=3.0.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=3.0.0';
-import { I } from './icons.js?v=3.0.0';
-import { face, creditCards, tipsYtd } from './cards.js?v=3.0.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=4.0.0';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=4.0.0';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=4.0.0';
+import { I } from './icons.js?v=4.0.0';
+import { face, creditCards, tipsYtd } from './cards.js?v=4.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -30,7 +30,7 @@ export function openPanel(card, fromEl, M, { onClose } = {}) {
           <div class="p-title">${esc(card.title)}</div>
           <span class="p-btn ghost" aria-hidden="true"></span>
         </div>
-        <div class="hero-slot"><div class="card hero t-${card.theme}">${face(card, M)}<i class="sheen"></i></div></div>
+        <div class="hero-slot"><div class="wcard whero t-${card.theme}">${face(card, M)}<i class="sheen"></i></div></div>
         <div class="p-content">
           <div class="seg" role="tablist">
             <button role="tab" aria-selected="false" data-tab="0">Past</button>
@@ -48,7 +48,7 @@ export function openPanel(card, fromEl, M, { onClose } = {}) {
   const pages = buildPages(card, M);
   const track = root.querySelector('.track');
   pages.forEach(p => track.append(p));
-  const hero = root.querySelector('.hero');
+  const hero = root.querySelector('.whero');
   const slot = root.querySelector('.hero-slot');
   slot.style.setProperty('--hh', (slot.clientWidth / 1.586).toFixed(1) + 'px');
 
@@ -140,7 +140,7 @@ function dragToClose(root) {
   const head = root.querySelector('.p-head');
   const inner = root.querySelector('.panel-inner');
   [grab, head].forEach(zone => zone.addEventListener('pointerdown', e => {
-    if (sheet.scrollTop > 2 || !state) return;
+    if (sheet.scrollTop > 2 || !state || e.target.closest('button')) return;   // a button keeps its own tap
     const sy = e.clientY;
     let dy = 0;
     try { zone.setPointerCapture(e.pointerId); } catch {}

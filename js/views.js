@@ -1,11 +1,11 @@
 /* The three screens behind the tab bar, next to the wallet:
    the year (everything in your sheets, added up and checked), next year month by month, and
    what happens if a job goes away. Each returns one element. */
-import { chart, key, stats, shares } from './charts.js?v=3.0.0';
-import { money, signed, signedInt, pct, esc, monthYear, dateShort, int, MONTHS } from './format.js?v=3.0.0';
-import { CAT } from './model.js?v=3.0.0';
-import { I } from './icons.js?v=3.0.0';
-import { hc, rows, sec, fold, note } from './panel.js?v=3.0.0';
+import { chart, key, stats, shares } from './charts.js?v=4.0.0';
+import { money, signed, signedInt, pct, esc, monthYear, dateShort, int, MONTHS } from './format.js?v=4.0.0';
+import { CAT } from './model.js?v=4.0.0';
+import { I } from './icons.js?v=4.0.0';
+import { hc, rows, sec, fold, note } from './panel.js?v=4.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const r2 = v => Math.round(v * 100) / 100;
@@ -17,7 +17,7 @@ function builder() {
     slot(node) { nodes.push(node); return `<div data-slot="${nodes.length - 1}"></div>`; },
     el(html) {
       const el = document.createElement('div');
-      el.className = 'view';
+      el.className = 'wl-view wl';
       el.innerHTML = html;
       el.querySelectorAll('[data-slot]').forEach(s => s.replaceWith(nodes[+s.dataset.slot]));
       return el;

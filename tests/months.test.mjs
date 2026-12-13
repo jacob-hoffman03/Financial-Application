@@ -4,8 +4,7 @@ import { parsePlanner } from '../js/parse.js';
 import { buildAll } from '../js/plan.js';
 import { demoSheets } from '../js/demo.js';
 import { walletCards } from '../js/cards.js';
-import { monthRecords, insights, saveGoal } from '../js/months.js';
-import { monthsCsv } from '../js/screens.js';
+import { monthRecords, insights, saveGoal, monthsCsv } from '../js/months.js';
 
 const today = new Date(2026, 11, 12);
 const M = buildAll(parsePlanner(demoSheets(today), { today }), today);

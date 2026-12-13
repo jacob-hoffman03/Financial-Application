@@ -3,42 +3,134 @@
 <head>
 <meta charset="UTF-8">
 <!-- Wallet runs only its own files. The one outside address it may talk to is your own Google Sheet
-     bridge (Apps Script), and only after you connect it in Settings. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+     bridge (Apps Script), and only after you connect it. The font ships with the app (fonts/). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Wallet">
-<meta name="theme-color" content="#5b5cf0">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#5b5bf0">
+<meta name="color-scheme" content="light">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Wallet</title>
-<link rel="stylesheet" href="styles.css?v=3.0.0">
-<script type="module" src="js/app.js?v=3.0.0"></script>
+<!-- Poppins, the Fuel app's typeface (SIL Open Font License, fonts/OFL.txt) -->
+<link rel="preload" href="fonts/poppins-latin-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/poppins-latin-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/poppins-latin-700.woff2" as="font" type="font/woff2" crossorigin>
+<!-- Light / Dark / Auto, set before the page draws so a dark phone never flashes white -->
+<script src="js/theme.js?v=4.0.0"></script>
+<!-- styles.css is the Fuel app's stylesheet; wallet.css adds the cards, planners and charts -->
+<link rel="stylesheet" href="styles.css?v=4.0.0">
+<link rel="stylesheet" href="wallet.css?v=4.0.0">
+<script type="module" src="js/app.js?v=4.0.0"></script>
 </head>
 <body>
-<main class="app" id="app">
-  <header class="top" id="top" hidden>
-    <div>
-      <div class="eyebrow" id="today"></div>
-      <h1 class="brand" id="pageTitle">Plan</h1>
+<!-- The page ids and classes are the Fuel app's, so its stylesheet lays Wallet out exactly the same:
+     view-diary is Home, view-foods is Plan. -->
+<div id="app">
+
+  <!-- HOME: last finished month, scored -->
+  <section class="view active" id="view-diary" aria-label="Home"></section>
+
+  <!-- PROGRESS: every finished month -->
+  <section class="view" id="view-progress" aria-label="Progress">
+    <div class="topbar">
+      <button class="tbtn" id="progBack" type="button" aria-label="Back to Home">‹</button>
+      <h1>Progress <button class="ginfo" id="progressInfo" type="button" aria-label="How the score works">i</button></h1>
+      <div style="width:44px"></div>
     </div>
-    <div class="top-r">
-      <button class="icon-btn" id="syncBtn" type="button" aria-label="Sync"></button>
+  </section>
+
+  <!-- PLAN: what's ahead -->
+  <section class="view" id="view-foods" aria-label="Plan">
+    <div class="topbar"><div style="width:44px"></div><h1>Plan</h1><div style="width:44px"></div></div>
+    <div id="planBody"></div>
+  </section>
+
+  <!-- PROFILE -->
+  <section class="view" id="view-profile" aria-label="Profile"></section>
+
+  <!-- SETTINGS -->
+  <section class="view" id="view-settings" aria-label="Settings">
+    <div class="topbar">
+      <button class="tbtn" id="settingsBack" type="button" aria-label="Back">‹</button>
+      <h1>Settings</h1>
+      <div style="width:44px"></div>
     </div>
-  </header>
-  <div id="tabHome"></div>
-  <div id="view" hidden></div>
-  <div id="tabProfile" hidden></div>
-</main>
-<nav class="fbar" id="tabbar" aria-label="Sections"></nav>
-<div class="panel" id="panel" hidden></div>
-<div class="sheet-wrap" id="sheetWrap" hidden></div>
-<div class="lib-wrap" id="libWrap" hidden></div>
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div id="setBody"></div>
+  </section>
+
+  <!-- The Fuel app's bar: Home on the left, the wallet button in the middle with Plan joined under it,
+       Profile on the right. The background is drawn to fit (paintDockBg in js/app.js). -->
+  <nav class="tabbar dock" aria-label="Main">
+    <svg class="dock-bg" aria-hidden="true"><path class="db-fill"/><path class="db-edge"/></svg>
+    <div class="inner">
+    <div class="dock-side">
+      <button class="tab dock-mini active" data-v="diary" type="button" aria-label="Home">
+        <svg class="mini-loop" viewBox="0 -10 72 68" aria-hidden="true"><path d="M9.71 30A4 4 0 0 0 13.4 24.46A24.5 24.5 0 1 1 58.6 24.46A4 4 0 0 0 62.29 30L63 30A9 9 0 0 1 72 39L72 44A14 14 0 0 1 58 58L14 58A14 14 0 0 1 0 44L0 39A9 9 0 0 1 9 30Z"/></svg>
+        <span class="mini-circ dock-ring" aria-hidden="true"><svg class="dr-svg" viewBox="0 0 36 36"><circle class="dr-track" cx="18" cy="18" r="14.5"/><circle class="dr-fill" id="dockRing" cx="18" cy="18" r="14.5" pathLength="100" stroke-dasharray="0 100"/></svg><svg class="dr-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.5 12 4l8 6.5"/><path d="M6 9.2V20h12V9.2"/><path d="M10 20v-5.5h4V20"/></svg></span>
+        <span class="mini-lbl">Home</span>
+      </button>
+    </div>
+    <div class="dock-center">
+      <button class="tabfab" id="tabFab" type="button" aria-label="Open your wallet"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3"/><rect x="4" y="7.5" width="16" height="12" rx="2.5"/><path d="M15.5 13.5h4.5"/><circle cx="16.3" cy="13.5" r=".6" fill="#fff"/></svg></button>
+      <button class="tab dock-foods" data-v="foods" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 20h16"/><path d="M7 16.5V11"/><path d="M12 16.5V6"/><path d="M17 16.5v-3.5"/></svg>
+        Plan</button>
+      <svg class="dock-loop dl-w" viewBox="0 -32 96 90" aria-hidden="true"><path d="M13.53 22A5 5 0 0 0 18.07 14.89A33 33 0 1 1 77.93 14.89A5 5 0 0 0 82.47 22L83 22A13 13 0 0 1 96 35L96 40A18 18 0 0 1 78 58L18 58A18 18 0 0 1 0 40L0 35A13 13 0 0 1 13 22Z"/></svg>
+      <svg class="dock-loop dl-n" viewBox="0 -32 88 90" aria-hidden="true"><path d="M11.14 22A4 4 0 0 0 14.69 16.16A33 33 0 1 1 73.31 16.16A4 4 0 0 0 76.86 22L78 22A10 10 0 0 1 88 32L88 40A18 18 0 0 1 70 58L18 58A18 18 0 0 1 0 40L0 32A10 10 0 0 1 10 22Z"/></svg>
+    </div>
+    <div class="dock-side">
+      <button class="tab dock-mini dock-profile" data-v="profile" type="button" aria-label="Profile">
+        <svg class="mini-loop" viewBox="0 -10 72 68" aria-hidden="true"><path d="M9.71 30A4 4 0 0 0 13.4 24.46A24.5 24.5 0 1 1 58.6 24.46A4 4 0 0 0 62.29 30L63 30A9 9 0 0 1 72 39L72 44A14 14 0 0 1 58 58L14 58A14 14 0 0 1 0 44L0 39A9 9 0 0 1 9 30Z"/></svg>
+        <span class="mini-circ dock-av" id="dockAvatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+        <span class="mini-lbl">Profile</span>
+      </button>
+    </div>
+  </div></nav>
+</div>
+
+<!-- INFO: one sheet for every explainer (medals, scores, gain or lose, the score) -->
+<div class="sheet" id="infoSheet" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+  <div class="scrim" data-close></div>
+  <div class="panel" style="padding-bottom:8px">
+    <button class="xbtn" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    <div class="infttl" id="infoTitle"></div>
+    <div class="infbody" id="infoBody"></div>
+  </div>
+</div>
+
+<!-- WALLET: the middle button pulls up the cards -->
+<div class="sheet" id="libSheet" role="dialog" aria-modal="true" aria-labelledby="libTitle">
+  <div class="scrim" data-close></div>
+  <div class="panel">
+    <div class="grab"></div>
+    <button class="xbtn" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    <h2 id="libTitle">Wallet</h2>
+    <div class="body" id="libBody"></div>
+  </div>
+</div>
+
+<!-- GOOGLE SHEET: connect your planner -->
+<div class="sheet" id="connectSheet" role="dialog" aria-modal="true" aria-labelledby="connectTitle">
+  <div class="scrim" data-close></div>
+  <div class="panel">
+    <div class="grab"></div>
+    <button class="xbtn" type="button" data-close aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    <h2 id="connectTitle">Google Sheet</h2>
+    <div class="body" id="connectBody"></div>
+  </div>
+</div>
+
+<!-- the planner a card opens into (Past · Now · Ahead), js/panel.js -->
+<div class="planner" id="panel" hidden></div>
+
+<!-- colours the status-bar strip when no accent panel is under it -->
+<div id="sbBand" aria-hidden="true"></div>
+<div id="toast" style="display:none" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastBtn" type="button"></button></div>
 </body>
 </html>
