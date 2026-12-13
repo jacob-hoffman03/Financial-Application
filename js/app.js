@@ -1,22 +1,22 @@
 /* Wallet: the Fuel app's shell around your money. Boot, sync, the four places (Home · the wallet ·
    Plan · Profile), and the bar. Pages scroll inside #app like Fuel's, so the bar never detaches. */
-import { parsePlanner } from './parse.js?v=4.0.0';
-import { buildAll } from './plan.js?v=4.0.0';
-import { yearView } from './views.js?v=4.0.0';
-import { demoSheets } from './demo.js?v=4.0.0';
-import { walletCards, moreCards, face } from './cards.js?v=4.0.0';
-import { openPanel, isOpen } from './panel.js?v=4.0.0';
-import { monthRecords } from './months.js?v=4.0.0';
-import { scoreBand } from './model.js?v=4.0.0';
-import { homeHTML, medalSheet, scoresSheet, dialSheet } from './home.js?v=4.0.0';
-import { progressHTML, scoreInfo } from './progress.js?v=4.0.0';
-import { planEl } from './planview.js?v=4.0.0';
-import { profileHTML, settingsHTML, connectHTML, goalInfo, checkInfo } from './profile.js?v=4.0.0';
-import { $, openSheet, closeSheet, openInfo, toast, applyTheme, themeColor, setThemeColor, verdict } from './ui.js?v=4.0.0';
-import { esc, ago, money } from './format.js?v=4.0.0';
-import * as sync from './sync.js?v=4.0.0';
+import { parsePlanner } from './parse.js?v=4.0.1';
+import { buildAll } from './plan.js?v=4.0.1';
+import { yearView } from './views.js?v=4.0.1';
+import { demoSheets } from './demo.js?v=4.0.1';
+import { walletCards, moreCards, face } from './cards.js?v=4.0.1';
+import { openPanel, isOpen } from './panel.js?v=4.0.1';
+import { monthRecords } from './months.js?v=4.0.1';
+import { scoreBand } from './model.js?v=4.0.1';
+import { homeHTML, medalSheet, scoresSheet, dialSheet } from './home.js?v=4.0.1';
+import { progressHTML, scoreInfo } from './progress.js?v=4.0.1';
+import { planEl } from './planview.js?v=4.0.1';
+import { profileHTML, settingsHTML, connectHTML, goalInfo, checkInfo } from './profile.js?v=4.0.1';
+import { $, openSheet, closeSheet, openInfo, toast, applyTheme, themeColor, setThemeColor, verdict } from './ui.js?v=4.0.1';
+import { esc, ago, money } from './format.js?v=4.0.1';
+import * as sync from './sync.js?v=4.0.1';
 
-const VERSION = '4.0.0';
+const VERSION = '4.0.1';
 const K_NAME = 'wallet.name', K_FOLD = 'wallet.fold', K_PANELS = 'wallet.panels';
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },

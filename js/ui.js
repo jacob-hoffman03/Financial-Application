@@ -1,7 +1,7 @@
 /* The Fuel app's building blocks, for Wallet: its sheet layout (one line on what it means, squares,
    short cards, folds), its sheets and toast, its theme colour and its medals. The markup and class
    names are the Fuel app's own, so styles.css draws them exactly as Fuel does. */
-import { esc } from './format.js?v=4.0.0';
+import { esc } from './format.js?v=4.0.1';
 
 export const $ = id => document.getElementById(id);
 

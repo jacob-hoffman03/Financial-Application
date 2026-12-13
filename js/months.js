@@ -1,7 +1,7 @@
 /* Month by month, finished months only. Live numbers are too scattered across accounts to trust
    mid-month, so a month counts once it's over: what came in, what went out, what you kept, and a
    score against the save goal. Pure functions; no DOM. */
-import { MONTHS, money, signed } from './format.js?v=4.0.0';
+import { MONTHS, money, signed } from './format.js?v=4.0.1';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);

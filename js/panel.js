@@ -1,11 +1,11 @@
 /* The planner that opens out of a card: Past, Now, Ahead.
    The card lifts out of the wallet and becomes the panel's header (a FLIP animation); swipe the
    header down or tap the chevron to put it back. Charts follow the Health page's style. */
-import { chart, key, shares, stats, ranged } from './charts.js?v=4.0.0';
-import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=4.0.0';
-import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=4.0.0';
-import { I } from './icons.js?v=4.0.0';
-import { face, creditCards, tipsYtd } from './cards.js?v=4.0.0';
+import { chart, key, shares, stats, ranged } from './charts.js?v=4.0.1';
+import { money, signed, short, pct, esc, monthName, monthYear, dateShort, weekday, signedInt, MONTHS } from './format.js?v=4.0.1';
+import { CAT, scoreBand, addMonths, AHEAD } from './model.js?v=4.0.1';
+import { I } from './icons.js?v=4.0.1';
+import { face, creditCards, tipsYtd } from './cards.js?v=4.0.1';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);

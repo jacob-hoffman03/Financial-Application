@@ -1,8 +1,8 @@
 /* Plan: what's ahead, on the Fuel app's Foods page (the tab joined under the middle button).
    Four tabs: the save plan, the next six months, next year, and what if a job goes away. */
-import { money, esc } from './format.js?v=4.0.0';
-import { nextView, whatifView } from './views.js?v=4.0.0';
-import { savePlan } from './panel.js?v=4.0.0';
+import { money, esc } from './format.js?v=4.0.1';
+import { nextView, whatifView } from './views.js?v=4.0.1';
+import { savePlan } from './panel.js?v=4.0.1';
 
 export function planTabs(M) {
   const n = M?.next ? M.next.year : new Date().getFullYear() + 1;

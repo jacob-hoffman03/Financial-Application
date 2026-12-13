@@ -1,10 +1,10 @@
 /* Progress: the Fuel app's Progress page, for the year's savings. The accent hero is its weight
    gauge (a liquid fill toward this year's goal, a ring segment per month), then every finished
    month: scores as bars, and the list with its medals. */
-import { money, signed, short, pct, esc, MONTHS } from './format.js?v=4.0.0';
-import { MEDALS, scoreWord } from './months.js?v=4.0.0';
-import { bars } from './home.js?v=4.0.0';
-import { uiCap, uiFacts, verdict, IC } from './ui.js?v=4.0.0';
+import { money, signed, short, pct, esc, MONTHS } from './format.js?v=4.0.1';
+import { MEDALS, scoreWord } from './months.js?v=4.0.1';
+import { bars } from './home.js?v=4.0.1';
+import { uiCap, uiFacts, verdict, IC } from './ui.js?v=4.0.1';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 

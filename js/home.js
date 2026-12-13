@@ -2,10 +2,10 @@
    finished one: what you saved against your goal, scored, with the medals you earned.
    The markup is the Diary's (progcard, weekstrip, dial, dpair, macro tiles, folding log sections),
    so the Fuel stylesheet draws it the same way. */
-import { money, signed, short, pct, esc, MONTHS } from './format.js?v=4.0.0';
-import { MEDALS, scoreWord, insights, monthFull } from './months.js?v=4.0.0';
-import { scoreBand } from './model.js?v=4.0.0';
-import { uiSq, uiSqs, uiCap, uiSub, uiFacts, uiTabs, medalArt, verdict, CLR, IC } from './ui.js?v=4.0.0';
+import { money, signed, short, pct, esc, MONTHS } from './format.js?v=4.0.1';
+import { MEDALS, scoreWord, insights, monthFull } from './months.js?v=4.0.1';
+import { scoreBand } from './model.js?v=4.0.1';
+import { uiSq, uiSqs, uiCap, uiSub, uiFacts, uiTabs, medalArt, verdict, CLR, IC } from './ui.js?v=4.0.1';
 
 const clamp01 = v => Math.max(0, Math.min(1, v || 0));
 const r1 = v => Math.round(v * 10) / 10;

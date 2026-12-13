@@ -1,7 +1,7 @@
 /* Profile and Settings, laid out like the Fuel app's: you on the accent card, your goal, the data
    Wallet reads, tools and exports; Settings for your name, theme colour, Light / Dark / Auto and data. */
-import { money, short, esc } from './format.js?v=4.0.0';
-import { THEMES, IC, uiCap, uiFacts } from './ui.js?v=4.0.0';
+import { money, short, esc } from './format.js?v=4.0.1';
+import { THEMES, IC, uiCap, uiFacts } from './ui.js?v=4.0.1';
 
 const srow = (attrs, icon, label, val = '', o = {}) => `<button class="srow${o.danger ? ' danger' : ''}" type="button" ${attrs}><span class="sleft"><span class="sicon${o.danger ? ' red' : ''}">${icon}</span>${esc(label)}</span><span class="sval">${val ? `<b style="color:var(--ink)">${esc(val)}</b>` : ''}<span class="chev2">›</span></span></button>`;
 
