@@ -1,34 +1,37 @@
-/* Wallet: boot, the five places (Home · wallet · Plan · Profile), settings. */
-import { parsePlanner } from './parse.js?v=3.0.0';
-import { buildAll } from './plan.js?v=3.0.0';
-import { nextView, whatifView, yearView } from './views.js?v=3.0.0';
-import { demoSheets } from './demo.js?v=3.0.0';
-import { walletCards, moreCards, face } from './cards.js?v=3.0.0';
-import { openPanel, isOpen, savePlan } from './panel.js?v=3.0.0';
-import { monthRecords } from './months.js?v=3.0.0';
-import { homeHTML, progressSheet, gainSheet, flowSheet, libraryHTML, profileHTML, monthsCsv, ACCENTS } from './screens.js?v=3.0.0';
-import { esc, ago, longToday } from './format.js?v=3.0.0';
-import { I } from './icons.js?v=3.0.0';
-import * as sync from './sync.js?v=3.0.0';
+/* Wallet: the Fuel app's shell around your money. Boot, sync, the four places (Home · the wallet ·
+   Plan · Profile), and the bar. Pages scroll inside #app like Fuel's, so the bar never detaches. */
+import { parsePlanner } from './parse.js?v=4.0.0';
+import { buildAll } from './plan.js?v=4.0.0';
+import { yearView } from './views.js?v=4.0.0';
+import { demoSheets } from './demo.js?v=4.0.0';
+import { walletCards, moreCards, face } from './cards.js?v=4.0.0';
+import { openPanel, isOpen } from './panel.js?v=4.0.0';
+import { monthRecords } from './months.js?v=4.0.0';
+import { scoreBand } from './model.js?v=4.0.0';
+import { homeHTML, medalSheet, scoresSheet, dialSheet } from './home.js?v=4.0.0';
+import { progressHTML, scoreInfo } from './progress.js?v=4.0.0';
+import { planEl } from './planview.js?v=4.0.0';
+import { profileHTML, settingsHTML, connectHTML, goalInfo, checkInfo } from './profile.js?v=4.0.0';
+import { $, openSheet, closeSheet, openInfo, toast, applyTheme, themeColor, setThemeColor, verdict } from './ui.js?v=4.0.0';
+import { esc, ago, money } from './format.js?v=4.0.0';
+import * as sync from './sync.js?v=4.0.0';
 
-const $ = s => document.querySelector(s);
-const VERSION = '3.0.0';
-const K_LOOK = 'stack.look';
-const state = { M: null, R: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '', tab: 'home', plan: 'save', scenario: null, sel: null, page: 0 };
+const VERSION = '4.0.0';
+const K_NAME = 'wallet.name', K_FOLD = 'wallet.fold', K_PANELS = 'wallet.panels';
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const state = {
+  M: null, R: null, cards: [], source: 'demo', syncedAt: null, title: '', busy: false, error: '', histError: '',
+  view: 'diary', back: 'diary', sel: null, page: 0, plan: 'save', scenario: null,
+  folds: store.get(K_FOLD, {}), panels: store.get(K_PANELS, {}),
+};
+const name = () => store.get(K_NAME, '') || 'You';
 
-/* ---------------- look: light / dark / auto, and an accent ---------------- */
-function getLook() { try { return { mode: 'auto', accent: 'violet', ...JSON.parse(localStorage.getItem(K_LOOK) || '{}') }; } catch { return { mode: 'auto', accent: 'violet' }; } }
-function applyLook() {
-  const L = getLook(), root = document.documentElement;
-  const dark = L.mode === 'dark' || (L.mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-  root.dataset.theme = dark ? 'dark' : 'light';
-  const c = (ACCENTS.find(a => a[0] === L.accent) || ACCENTS[0])[1];
-  root.style.setProperty('--acc', c);
-  document.querySelector('meta[name="theme-color"]').content = c;
-}
-function setLook(patch) { localStorage.setItem(K_LOOK, JSON.stringify({ ...getLook(), ...patch })); applyLook(); if (state.tab === 'profile') paintProfile(); }
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyLook);
-applyLook();
+/* ---------------- look: your theme colour, and Light / Dark / Auto (js/theme.js) ---------------- */
+applyTheme();
+window.walletLook?.onChange(() => { applyTheme(); render(); });
 
 /* ---------------- data ---------------- */
 function load(raw, source, syncedAt) {
@@ -36,7 +39,7 @@ function load(raw, source, syncedAt) {
   let p;
   try { p = parsePlanner(raw, { today }); } catch (e) { console.error(e); toast('Couldn’t read that sheet’s layout.'); return false; }
   if (!p.jobs.length && !p.cards.length && !p.bills.groups.length) {
-    toast('That sheet doesn’t look like the planner: no Bills, Statements or Paystubs tabs found.');
+    toast('That sheet doesn’t look like the planner: no Bills, Statements or Paystubs tabs.');
     return false;
   }
   if (isOpen()) { state.pending = { raw, source, syncedAt }; return true; }
@@ -46,7 +49,7 @@ function load(raw, source, syncedAt) {
   state.source = source;
   state.syncedAt = syncedAt;
   state.title = p.title;
-  // start on the last finished month
+  /* Home opens on the last finished month */
   if (state.sel == null || !state.R.list[state.sel]) state.sel = state.R.last ? state.R.last.m : Math.min(11, today.getMonth());
   state.page = state.sel >= 6 ? 1 : 0;
   render();
@@ -58,10 +61,10 @@ function applyPending() {
 }
 async function refresh({ manual = false } = {}) {
   const conf = sync.getConf();
-  if (!conf) { if (manual) openSettings(); return; }
+  if (!conf) { if (manual) openConnect(); return; }
   if (state.busy) return;
   state.busy = true;
-  paintSync();
+  paintBusy();
   try {
     const raw = await sync.pullAll(conf);
     const at = sync.setCache(raw);
@@ -73,288 +76,354 @@ async function refresh({ manual = false } = {}) {
     if (manual || state.source !== 'sheet') toast(e.message);
   } finally {
     state.busy = false;
-    paintSync();
+    paintBusy();
   }
 }
 
-/* ---------------- render ---------------- */
+/* ---------------- painting ---------------- */
 function render() {
+  if (!state.M) return;
   state.cards = walletCards(state.M);
   paintHome();
-  if (!$('#libWrap').hidden) closeLibrary();
-  paintBar();
-  if (state.tab === 'plan') paintView();
-  if (state.tab === 'profile') paintProfile();
-  paintSync();
+  if (state.view === 'progress') paintProgress();
+  if (state.view === 'foods') paintPlan();
+  if (state.view === 'profile') paintProfile();
+  if (state.view === 'settings') paintSettings();
+  paintDock();
+  if ($('libSheet').classList.contains('open')) paintLibrary();
+  paintStatusBand();
 }
-const displayName = () => (state.source === 'sheet' ? state.title : 'You');
+const footText = () => (state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up') + ` · Wallet ${VERSION}`;
+function bannerHTML() {
+  if (state.source === 'sheet' && !state.error) return '';
+  const conf = sync.getConf();
+  const [t, s] = conf && state.busy ? ['Loading your sheet…', 'Google can take a few seconds. Demo numbers show until then.']
+    : conf && state.error ? ['Couldn’t load your sheet', state.error]
+    : ['You’re looking at demo data', 'Connect your Google Sheet planner to see your own numbers.'];
+  return `<div class="nudge show wl-nudge" role="button" tabindex="0" data-connect><span class="nico">${'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M4 9h16M4 14.5h16M10 3.5v17"/></svg>'}</span><span class="ntxt">${esc(t)}<small>${esc(s)}</small></span><span class="chev2">›</span></div>`;
+}
 function paintHome() {
-  const banner = state.source === 'demo' ? `<button class="connect" type="button" data-settings>
-      <span class="cn-ic">${I.sheet}</span><span class="cn-t">${bannerText()}</span><span class="cn-go">${I.chev}</span></button>` : '';
-  const open = [...document.querySelectorAll('#tabHome details[open]')].map(d => d.dataset.db);
-  $('#tabHome').innerHTML = homeHTML(state.M, state.R, { sel: state.sel, page: state.page, name: displayName(), banner }) + footHTML();
-  open.forEach(id => { const d = $(`#tabHome details[data-db="${id}"]`); if (d) d.open = true; });
-  mountLazy();
+  const v = $('view-diary'), y = v.scrollTop;
+  v.innerHTML = homeHTML(state.M, state.R, { sel: state.sel, page: state.page, name: name(), banner: bannerHTML(), folds: state.folds, panels: state.panels, foot: footText() });
+  v.scrollTop = y;
+  mountYear();
+  watchDial();
 }
-function mountLazy() {
-  const d = $('#tabHome details[data-db="year"]');
-  if (!d) return;
-  const fill = () => { const box = d.querySelector('[data-lazy="year"]'); if (d.open && box && !box.dataset.done) { box.dataset.done = '1'; const el = yearView(state.M); el.querySelector('.vhead')?.remove(); box.replaceChildren(el); } };
-  d.addEventListener('toggle', fill);
-  fill();
+/* the year in review is the heaviest dashboard: built the first time it opens */
+function mountYear() {
+  const sec = $('view-diary').querySelector('.msec[data-sec="year"]');
+  if (!sec || sec.classList.contains('folded')) return;
+  const box = sec.querySelector('[data-lazy="year"]');
+  if (!box || box.dataset.done) return;
+  box.dataset.done = '1';
+  const el = yearView(state.M);
+  el.querySelector('.vhead')?.remove();
+  box.replaceChildren(el);
+}
+/* once the dial scrolls away, the slim bar slides in at the top (the Fuel app's Diary summary) */
+let dialObs = null;
+function watchDial() {
+  const view = $('view-diary'), dial = $('dial'), bar = $('dSum');
+  dialObs?.disconnect();
+  if (!dial || !bar || typeof IntersectionObserver !== 'function') return;
+  dialObs = new IntersectionObserver(es => {
+    const show = !es[es.length - 1].isIntersecting && view.classList.contains('active') && view.scrollTop > 40;
+    bar.classList.toggle('show', show);
+    bar.setAttribute('aria-hidden', show ? 'false' : 'true');
+    bar.tabIndex = show ? 0 : -1;
+    paintStatusBand();
+  }, { root: view, threshold: 0, rootMargin: '-56px 0px 0px 0px' });
+  dialObs.observe(dial);
+}
+function paintProgress() {
+  const v = $('view-progress');
+  v.querySelector('#progOverview')?.remove();
+  v.insertAdjacentHTML('beforeend', progressHTML(state.M, state.R, state.sel));
+}
+function paintPlan() {
+  const { tabs, el, tab } = planEl(state.M, state.plan, state.scenario);
+  state.plan = tab;
+  el.insertAdjacentHTML('beforeend', `<div class="ver">${footText()}</div>`);
+  $('planBody').replaceChildren(tabs, el);
 }
 function paintProfile() {
-  const L = getLook();
-  $('#tabProfile').innerHTML = profileHTML(state.M, state.R, { source: state.source, title: state.title, syncedAgo: ago(state.syncedAt), version: VERSION, mode: L.mode, accent: L.accent, hist: !!state.M?.history?.has, histError: state.histError, busy: state.busy });
+  $('view-profile').innerHTML = profileHTML(state.M, state.R, { name: store.get(K_NAME, ''), source: state.source, title: state.title, syncedAgo: ago(state.syncedAt), hist: !!state.M?.history?.has, histError: state.histError, busy: state.busy, version: VERSION });
 }
-const footHTML = () => `<p class="foot">${state.source === 'sheet' ? `${esc(state.title)} · synced ${ago(state.syncedAt)}` : 'Demo data · every name and number is made up'} · Wallet ${VERSION}</p>`;
-
-/* ---------------- the bar: Home on the left, the wallet in the middle with Plan under it, Profile on the right ---------------- */
-function paintBar() {
-  const side = (id, label, icon) => `<button type="button" class="fb${state.tab === id ? ' on' : ''}" data-tab="${id}" aria-current="${state.tab === id ? 'page' : 'false'}">
-    <span class="fb-b">${icon}</span><span class="fb-l">${esc(label)}</span></button>`;
-  $('#tabbar').innerHTML = `<svg class="fwave" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40V22C60 22 110 22 140 14C165 7 180 2 200 2s35 5 60 12c30 8 80 8 140 8v18z"/></svg>`
-    + side('home', 'Home', I.book)
-    + `<div class="fmid"><button type="button" class="fm-w" data-wallet aria-label="Open your wallet">${I.wallet}</button>
-       <button type="button" class="fm-p${state.tab === 'plan' ? ' on' : ''}" data-tab="plan" aria-current="${state.tab === 'plan' ? 'page' : 'false'}">${I.plan}<span>Plan</span></button></div>`
-    + side('profile', 'Profile', I.user);
+function paintSettings() {
+  const focus = document.activeElement?.id === 'sName';
+  $('setBody').innerHTML = settingsHTML({ name: store.get(K_NAME, ''), theme: themeColor(), look: window.walletLook?.get() || 'light', source: state.source, conf: !!sync.getConf(), version: VERSION });
+  if (focus) $('sName').focus();
+}
+function paintBusy() {
+  if (state.view === 'profile') paintProfile();
+  const n = document.querySelector('.wl-nudge');
+  if (n || (state.source !== 'sheet')) paintHome();
 }
 
-/* ---------------- Plan: what's ahead ---------------- */
-function planTabs() {
-  const M = state.M, n = M?.next ? M.next.year : new Date().getFullYear() + 1;
-  return [['save', 'Save plan'], ['ahead', 'Ahead'], ['next', String(n)], ['whatif', 'What if']].filter(([id]) => (id !== 'save' || M.save) && (id !== 'next' || M.next));
+/* ---------------- the bar ---------------- */
+function paintDock() {
+  /* Home's circle is a ring of the last finished month's score */
+  const last = state.R?.last, ring = $('dockRing');
+  if (ring) {
+    const p = last ? last.score : 0;
+    ring.setAttribute('stroke-dasharray', `${p} 100`);
+    ring.style.stroke = last ? verdict(p / 100) : '';
+    const wrap = ring.closest('.dock-ring');
+    wrap.toggleAttribute('data-full', p >= 100);
+    wrap.toggleAttribute('data-empty', p < 0.5);
+    ring.closest('button').setAttribute('aria-label', last ? `Home, ${last.name} scored ${last.score}` : 'Home');
+  }
+  const lit = state.view === 'progress' ? 'diary' : state.view === 'settings' ? state.back : state.view;
+  document.querySelectorAll('.tabbar .tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.v === lit);
+    t.setAttribute('aria-current', t.dataset.v === lit ? 'page' : 'false');
+  });
+  paintDockBg();
 }
-function aheadHTML(M) {
-  const O = M.outlook, spend = M.save?.spend || 0, rows = O.months.slice(1, 7);
-  const hi = Math.max(1, ...rows.map(x => x.leftHi - spend));
-  return `<div class="vhead"><h2>Next months</h2><span>Your pay rhythm, minus bills${spend ? ' and usual card spending' : ''}</span></div>
-    <div class="rows">${rows.map(x => {
-      const v = x.left - spend, lo = x.leftLo - spend, h = x.leftHi - spend;
-      return `<div class="r"><span class="r-t"><b>${esc(x.label)} ${x.year}</b><span>${esc(`${Math.round(x.income).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })} in${x.extra?.some(Boolean) ? ' · extra payday' : ''}`)}</span>
-        <i class="ahead-bar"><i style="left:${Math.max(0, lo / hi) * 100}%;width:${Math.max(2, ((h - Math.max(0, lo)) / hi) * 100)}%"></i><b style="left:${Math.max(0, Math.min(1, v / hi)) * 100}%"></b></i></span>
-        <span class="r-v"><b>${v >= 0 ? '+' : '−'}$${Math.abs(Math.round(v)).toLocaleString('en-US')}</b><small>to save</small></span></div>`;
-    }).join('')}</div><p class="p-note">The bar is the likely range; the dot is what's expected.</p>`;
+/* the bar's top edge: flat under the wallet button and Plan, easing down behind the two small circles
+   (the Fuel app's dockBgPath), measured from the real buttons so it fits every phone */
+const DOCK_DIP = 14;
+let dockKey = '';
+function paintDockBg() {
+  const nav = document.querySelector('.tabbar.dock'), svg = nav?.querySelector('.dock-bg');
+  if (!svg) return;
+  const fab = $('tabFab'), mini = nav.querySelector('.dock-mini .mini-circ'), ctr = nav.querySelector('.dock-center');
+  const nr = nav.getBoundingClientRect(), W = nr.width, H = nr.height;
+  if (!(W > 0) || !fab || !mini || !ctr) return;
+  const fr = fab.getBoundingClientRect(), mr = mini.getBoundingClientRect();
+  const cx = fr.left + fr.width / 2 - nr.left, a = ctr.getBoundingClientRect().width / 2 + 2;
+  const b = Math.max(a + 24, cx - (mr.left + mr.width / 2 - nr.left));
+  const key = [W, H, cx, a, b].map(Math.round).join();
+  if (key === dockKey) return;
+  dockKey = key;
+  const n = v => Math.round(v * 100) / 100, k = (b - a) / 2, S = DOCK_DIP;
+  const top = `M0 ${S}L${n(cx - b)} ${S}C${n(cx - b + k)} ${S} ${n(cx - a - k)} 0 ${n(cx - a)} 0L${n(cx + a)} 0C${n(cx + a + k)} 0 ${n(cx + b - k)} ${S} ${n(cx + b)} ${S}L${n(W)} ${S}`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.querySelector('.db-fill').setAttribute('d', top + `L${n(W)} ${n(H)}L0 ${n(H)}Z`);
+  svg.querySelector('.db-edge').setAttribute('d', top);
 }
-function paintView() {
-  const M = state.M, v = $('#view'), pt = planTabs();
-  if (!pt.some(([id]) => id === state.plan)) state.plan = pt[0][0];
-  const i = pt.findIndex(([id]) => id === state.plan);
-  let el;
-  if (state.plan === 'save' || state.plan === 'ahead') {
-    el = document.createElement('div');
-    el.className = 'view';
-    el.innerHTML = state.plan === 'save' ? `<div class="vhead"><h2>Save plan</h2><span>How much you can save every month, and how</span></div>` + savePlan(M) : aheadHTML(M);
-  } else el = state.plan === 'next' ? nextView(M) : whatifView(M, state.scenario);
-  el.insertAdjacentHTML('afterbegin', `<div class="seg sc plan-seg" role="tablist" style="--n:${pt.length}">${pt.map(([id, l]) => `<button type="button" role="tab" data-plan="${id}" class="${id === state.plan ? 'on' : ''}" aria-selected="${id === state.plan}">${esc(l)}</button>`).join('')}<i class="seg-ind" style="transform:translateX(${i * 100}%)"></i></div>`);
-  el.insertAdjacentHTML('beforeend', footHTML());
-  v.replaceChildren(el);
+/* the clock's strip: clear while a page's accent panel is under it, solid once it scrolls away */
+function paintStatusBand() {
+  const heroes = '.progcard, .bodycard, .pfhero, #profPanels > .punit[data-pid="goals"]:first-child';
+  const band = $('sbBand'), v = document.querySelector('.view.active');
+  if (!band) return;
+  const sat = band.getBoundingClientRect().height, sum = $('dSum');
+  const clear = !!v && !(v.id === 'view-diary' && sum?.classList.contains('show'))
+    && [...v.querySelectorAll(heroes)].some(el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top <= 6 && r.bottom >= sat; });
+  document.body.classList.toggle('sb-solid', !clear);
 }
-function setTab(id) {
+
+/* ---------------- navigation ---------------- */
+function showView(v) {
   if (!state.M) return;
-  state.tab = id;
-  $('#tabHome').hidden = id !== 'home';
-  $('#view').hidden = id !== 'plan';
-  $('#tabProfile').hidden = id !== 'profile';
-  $('#top').hidden = id === 'home';
-  $('#pageTitle').textContent = id === 'plan' ? 'Plan' : 'Profile';
-  paintBar();
-  if (id === 'plan') paintView(); else $('#view').replaceChildren();
-  if (id === 'profile') paintProfile();
-  window.scrollTo(0, 0);
+  if (v === 'settings' && state.view !== 'settings') state.back = ['profile', 'diary', 'foods'].includes(state.view) ? state.view : 'profile';
+  state.view = v;
+  document.querySelectorAll('#app > .view').forEach(x => x.classList.toggle('active', x.id === 'view-' + v));
+  if (v === 'progress') paintProgress();
+  if (v === 'foods') paintPlan();
+  if (v === 'profile') paintProfile();
+  if (v === 'settings') paintSettings();
+  const av = document.querySelector('.view.active');
+  if (av) av.scrollTop = 0;
+  paintDock();
+  paintStatusBand();
 }
 
-/* ---------------- sheets: Progress, Gain or lose, Money flow ---------------- */
-function openSheet(html) {
-  const wrap = $('#sheetWrap');
-  wrap.innerHTML = `<div class="sheet-scrim" data-dismiss></div><div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
-  wrap.hidden = false;
-  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
-  const close = () => { wrap.classList.remove('open'); setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; }, 380); };
-  wrap.querySelectorAll('[data-dismiss]').forEach(b => (b.onclick = close));
-  return close;
-}
-
-/* ---------------- the wallet library ---------------- */
+/* ---------------- the wallet: the middle button pulls up your cards ---------------- */
 const LIB_W = 340;
+function paintLibrary() {
+  const M = state.M, [pay, ...credit] = state.cards, score = M.fico.last;
+  const item = (c, i, big) => `<button class="lib-item${big ? ' big' : ''}" type="button" data-ci="${i}" style="--i:${i}" aria-label="Open ${esc(c.title)}"><div class="wcard lib-card t-${c.theme}" aria-hidden="true">${face(c, M)}<i class="sheen"></i></div></button>`;
+  $('libBody').innerHTML = `<p class="lib-sub">${score ? `Credit score ${score.score} · ${esc(scoreBand(score.score))}` : 'Tap a card to open its planner'}</p>`
+    + (pay ? item(pay, 0, true) : '')
+    + (credit.length ? `<div class="pfsec">Credit cards</div><div class="lib-grid">${credit.map((c, i) => item(c, i + 1)).join('')}</div>` : '');
+  requestAnimationFrame(fitLibrary);
+}
+function fitLibrary() { document.querySelectorAll('#libBody .lib-item').forEach(it => it.style.setProperty('--k', (it.clientWidth / LIB_W).toFixed(4))); }
 function openLibrary() {
-  const wrap = $('#libWrap'), M = state.M;
-  if (!M) return;
-  wrap.innerHTML = libraryHTML(state.cards, c => face(c, M), M);
-  wrap.hidden = false;
-  document.documentElement.classList.add('lock');
-  const fit = () => wrap.querySelectorAll('.lib-item').forEach(it => it.style.setProperty('--k', (it.clientWidth / LIB_W).toFixed(4)));
-  fit();
-  state.libFit = fit;
-  window.addEventListener('resize', fit);
-  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
-  wrap.onclick = e => {
-    if (e.target.closest('[data-lib-close]')) return closeLibrary();
-    const it = e.target.closest('[data-ci]');
-    if (it) { const c = state.cards[+it.dataset.ci]; openPanel(c, it.querySelector('.card'), M, { onClose: () => { document.documentElement.classList.add('lock'); applyPending(); } }); }
-  };
-  state.libKey = e => { if (e.key === 'Escape' && !isOpen()) closeLibrary(); };
-  document.addEventListener('keydown', state.libKey);
+  if (!state.M) return;
+  openSheet('libSheet');
+  paintLibrary();
 }
-function closeLibrary() {
-  const wrap = $('#libWrap');
-  if (wrap.hidden) return;
-  wrap.classList.remove('open');
-  window.removeEventListener('resize', state.libFit);
-  document.removeEventListener('keydown', state.libKey);
-  setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; if (!isOpen()) document.documentElement.classList.remove('lock'); }, 260);
-}
-/* a dashboard's "Open …" link: the planner opens out of the link itself */
+$('libBody').addEventListener('click', e => {
+  const it = e.target.closest('[data-ci]');
+  if (!it) return;
+  const c = state.cards[+it.dataset.ci];
+  openPanel(c, it.querySelector('.wcard'), state.M, { onClose: applyPending });
+});
+window.addEventListener('resize', () => { if ($('libSheet').classList.contains('open')) fitLibrary(); });
+/* a dashboard's › opens its planner out of the button itself */
 function openMore(id, el) {
   const c = moreCards(state.M).find(x => x.id === id);
   if (c) openPanel(c, el, state.M, { onClose: applyPending });
 }
 
-function paintSync() {
-  const cn = document.querySelector('.connect .cn-t');
-  if (cn) cn.innerHTML = bannerText();
-  const dot = $('#syncDot'), btn = $('#syncBtn');
-  if (!dot) return;
-  dot.className = 'dot ' + (state.busy ? 'busy' : state.error && state.source !== 'sheet' ? 'err' : state.source === 'sheet' ? (state.error ? 'warn' : 'ok') : 'demo');
-  btn.classList.toggle('spin', state.busy);
-  btn.setAttribute('aria-label', state.source === 'sheet' ? `Sync now. Last synced ${ago(state.syncedAt)}` : 'Connect your Google Sheet');
-}
-
-function download(name, text, type) {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type }));
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-
-/* the demo banner says what's going on: not connected, loading for the first time, or failed */
-function bannerText() {
+/* ---------------- the Google Sheet ---------------- */
+function openConnect() {
   const conf = sync.getConf();
-  if (conf && state.busy) return '<b>Loading your sheet…</b><span>Google can take a few seconds. Demo numbers show until then.</span>';
-  if (conf && state.error) return `<b>Couldn’t load your sheet</b><span>${esc(state.error)}</span>`;
-  return '<b>You’re looking at demo data</b><span>Connect your Google Sheet planner to see your own numbers.</span>';
-}
-
-/* ---------------- settings ---------------- */
-function openSettings() {
-  const wrap = $('#sheetWrap');
-  const conf = sync.getConf();
-  wrap.innerHTML = `<div class="sheet-scrim" data-dismiss></div>
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="Google Sheet">
-      <div class="grab"></div>
-      <div class="st-head"><h3>Google Sheet</h3><button class="p-btn" data-dismiss type="button" aria-label="Close">${I.close}</button></div>
-      <p class="st-status">${state.source === 'sheet'
-        ? `${I.good}<span>Connected to <b>${esc(state.title)}</b> · synced ${ago(state.syncedAt)}</span>`
-        : `${I.info}<span>Showing demo data. Connect your planner to see your own.</span>`}</p>
-      ${state.error ? `<p class="st-err">${I.bad}<span>${esc(state.error)}</span></p>` : ''}
-      <label class="field"><span>Web app URL</span><input id="fUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conf?.url || '')}"></label>
-      <label class="field"><span>Key</span><input id="fKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The KEY you set in the script" value="${esc(conf?.key || '')}"></label>
-      <div class="st-sec">History sheet <em>optional</em></div>
-      <p class="st-fine">Past statements and paystubs (a second sheet with “History” tabs and its own bridge script). Wallet uses them for longer trends, what you really saved each month, your accounts and the car loan. Use the same bridge script, with <code>SHEET_ID</code> set to that sheet’s ID.</p>
-      ${state.histError ? `<p class="st-err">${I.bad}<span>${esc(state.histError)}</span></p>` : state.M?.history?.has ? `<p class="st-status">${I.good}<span>History: ${esc(state.M.history.summaryText)}</span></p>` : ''}
-      <label class="field"><span>History web app URL</span><input id="fUrl2" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(conf?.url2 || '')}"></label>
-      <label class="field"><span>History key</span><input id="fKey2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="The KEY in the history sheet’s script" value="${esc(conf?.key2 || '')}"></label>
-      <button class="btn" id="fGo" type="button">${conf ? 'Save & sync' : 'Connect'}</button>
-      ${conf ? `<button class="btn ghost" id="fOff" type="button">Disconnect & show demo</button>` : ''}
-      <div class="st-sec">How to connect</div>
-      <ol class="steps">
-        <li>On a computer, open your planner in Google Sheets → <b>Extensions → Apps Script</b>.</li>
-        <li>Replace the code with Wallet’s bridge script <button class="link" id="fCopy" type="button">${I.copy}Copy script</button> and change <code>KEY</code> to a passphrase only you know.</li>
-        <li><b>Deploy → New deployment → Web app</b>. Execute as <b>Me</b>, who has access <b>Anyone</b>. Deploy and allow access.</li>
-        <li>Copy the <b>Web app URL</b> (ends in <code>/exec</code>) and paste it here with your key.</li>
-      </ol>
-      <p class="st-fine">The script only reads your sheet. Your link, key and numbers stay on this phone. They’re never part of the app’s code or its GitHub repository. Edit the sheet any time; Wallet picks up changes when you open it or tap sync.</p>
-    </div>`;
-  wrap.hidden = false;
-  requestAnimationFrame(() => requestAnimationFrame(() => wrap.classList.add('open')));
-  const close = () => { wrap.classList.remove('open'); setTimeout(() => { wrap.hidden = true; wrap.innerHTML = ''; }, 380); };
-  wrap.querySelectorAll('[data-dismiss]').forEach(b => (b.onclick = close));
-  $('#fGo').onclick = async () => {
-    const url = $('#fUrl').value.trim(), key = $('#fKey').value;
-    const url2 = $('#fUrl2').value.trim(), key2 = $('#fKey2').value;
+  $('connectBody').innerHTML = connectHTML({ conf, source: state.source, title: state.title, syncedAgo: ago(state.syncedAt), error: state.error, histError: state.histError, histSummary: state.M?.history?.has ? state.M.history.summaryText : '' });
+  openSheet('connectSheet');
+  $('fGo').onclick = async () => {
+    const url = $('fUrl').value.trim(), key = $('fKey').value, url2 = $('fUrl2').value.trim(), key2 = $('fKey2').value;
     const bad = sync.checkUrl(url);
     if (bad) return toast(bad);
     if (!key) return toast('Enter the KEY you set in the Apps Script.');
     if (url2 && sync.checkUrl(url2)) return toast('History: ' + sync.checkUrl(url2));
     if (url2 && !key2) return toast('Enter the key for the history sheet too.');
-    const btn = $('#fGo');
-    btn.disabled = true; btn.textContent = 'Connecting…';
+    const btn = $('fGo');
+    btn.disabled = true;
+    btn.textContent = 'Connecting…';
     try {
       const raw = await sync.pullAll({ url, key, url2, key2 });
       sync.setConf({ url, key, url2, key2 });
       const at = sync.setCache(raw);
       state.error = '';
       state.histError = raw.historyError || '';
-      if (load(raw, 'sheet', at)) { close(); toast(raw.historyError ? `Connected to the planner. History: ${raw.historyError}` : `Connected to ${state.title}${raw.historyTitle ? ' and your history' : ''}`); }
+      if (load(raw, 'sheet', at)) { closeSheet('connectSheet'); toast(raw.historyError ? `Connected to the planner. History: ${raw.historyError}` : `Connected to ${state.title}${raw.historyTitle ? ' and your history' : ''}`); }
     } catch (e) {
       toast(e.message);
     } finally { btn.disabled = false; btn.textContent = sync.getConf() ? 'Save & sync' : 'Connect'; }
   };
-  const off = $('#fOff');
-  if (off) off.onclick = () => { sync.clearConf(); state.error = ''; load(demoSheets(new Date()), 'demo', null); close(); toast('Disconnected. Your sheet wasn’t changed.'); };
-  // fetch first, so the copy happens right on the tap (iOS only allows clipboard writes then)
+  const off = $('fOff');
+  if (off) off.onclick = () => { closeSheet('connectSheet'); disconnect(); };
+  /* fetched first, so the copy happens right on the tap (iOS only allows clipboard writes then) */
   let script = '';
   fetch('apps-script/Code.gs', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => (script = t)).catch(() => {});
-  $('#fCopy').onclick = () => {
+  $('fCopy').onclick = () => {
     if (!script) return toast('Couldn’t load the script. Open apps-script/Code.gs in the GitHub repo instead.');
     navigator.clipboard.writeText(script).then(() => toast('Bridge script copied'), () => toast('Couldn’t copy. Open apps-script/Code.gs in the GitHub repo instead.'));
   };
 }
-
-let toastT;
-function toast(msg) {
-  const t = $('#toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove('show'), 3200);
+function disconnect() {
+  sync.clearConf();
+  state.error = '';
+  load(demoSheets(new Date()), 'demo', null);
+  toast('Disconnected. Your sheet wasn’t changed.');
 }
 
+/* ---------------- exports ---------------- */
+function download(fname, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = fname;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function exportData(kind) {
+  if (kind === 'months') return download(`wallet-months-${state.M.year}.csv`, monthsCsv(state.R), 'text/csv');
+  const cache = sync.getCache();
+  download('wallet-sheet.json', JSON.stringify(cache ? cache.raw : demoSheets(new Date()), null, 1), 'application/json');
+}
 
-/* ---------------- wiring ---------------- */
-$('#today').textContent = longToday();
-$('#syncBtn').innerHTML = I.sync + '<i class="dot" id="syncDot"></i>';
-$('#syncBtn').onclick = () => (sync.getConf() ? refresh({ manual: true }) : openSettings());
-$('#tabbar').onclick = e => {
-  if (e.target.closest('[data-wallet]')) return openLibrary();
-  const b = e.target.closest('[data-tab]');
-  if (b) setTab(b.dataset.tab);
-};
-$('#view').addEventListener('click', e => {
-  const pb = e.target.closest('[data-plan]');
-  if (pb) { state.plan = pb.dataset.plan; paintView(); window.scrollTo(0, 0); return; }
-  const sc = e.target.closest('[data-sc]');
-  if (sc) { state.scenario = sc.dataset.sc; const y = window.scrollY; paintView(); window.scrollTo(0, y); }
-});
-$('#tabHome').addEventListener('click', e => {
-  if (e.target.closest('[data-settings]')) return openSettings();
+/* ---------------- taps ---------------- */
+/* things that work the same on every page */
+function common(e) {
+  const go = e.target.closest('[data-go]');
+  if (go) { showView(go.dataset.go); return true; }
+  if (e.target.closest('[data-connect]')) { openConnect(); return true; }
+  if (e.target.closest('[data-wallet]')) { openLibrary(); return true; }
+  if (e.target.closest('[data-sync]')) { refresh({ manual: true }); return true; }
+  const ex = e.target.closest('[data-export]');
+  if (ex) { exportData(ex.dataset.export); return true; }
+  const inf = e.target.closest('[data-info]');
+  if (inf) {
+    const k = inf.dataset.info;
+    if (k === 'score') openInfo('How the score works', scoreInfo(state.R));
+    if (k === 'goal') openInfo('Your goal', goalInfo(state.M, state.R));
+    if (k === 'check') openInfo('Sheet check', checkInfo(state.M));
+    return true;
+  }
+  return false;
+}
+
+$('view-diary').addEventListener('click', e => {
+  if (e.target.closest('#dSum')) { $('view-diary').scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (common(e)) return;
   const m = e.target.closest('[data-month]');
-  if (m) { state.sel = +m.dataset.month; return paintHome(); }
+  if (m && !m.disabled) { state.sel = +m.dataset.month; return paintHome(); }
   const pg = e.target.closest('[data-page]');
   if (pg && !pg.disabled) { state.page = +pg.dataset.page; return paintHome(); }
-  const sh = e.target.closest('[data-sheet]');
-  if (sh) return openSheet(sh.dataset.sheet === 'progress' ? progressSheet(state.M, state.R) : sh.dataset.sheet === 'gain' ? gainSheet(state.R, state.sel) : flowSheet(state.R, state.sel));
+  if (e.target.closest('[data-medal]')) return openInfo(`${state.R.list[state.sel].name} medals`, medalSheet(state.M, state.R, state.sel));
+  const sc = e.target.closest('[data-score]');
+  if (sc) return openInfo('Month scores', scoresSheet(state.M, state.R, state.sel, sc.dataset.score));
+  if (e.target.closest('#calArcs, #statusPill, #ringCenter')) return openInfo('The dial', dialSheet(state.M, state.R, state.sel));
   const o = e.target.closest('[data-open]');
-  if (o) openMore(o.dataset.open, o);
-});
-$('#tabProfile').addEventListener('click', e => {
-  if (e.target.closest('[data-settings]')) return openSettings();
-  if (e.target.closest('[data-sync]')) return refresh({ manual: true }).then(() => state.tab === 'profile' && paintProfile());
-  const md = e.target.closest('[data-mode]');
-  if (md) return setLook({ mode: md.dataset.mode });
-  const ac = e.target.closest('[data-accent]');
-  if (ac) return setLook({ accent: ac.dataset.accent });
-  const ex = e.target.closest('[data-export]');
-  if (ex) {
-    if (ex.dataset.export === 'months') return download(`wallet-months-${state.M.year}.csv`, monthsCsv(state.R), 'text/csv');
-    const cache = sync.getCache();
-    return download('wallet-sheet.json', JSON.stringify(cache ? cache.raw : demoSheets(new Date()), null, 1), 'application/json');
+  if (o) return openMore(o.dataset.open, o);
+  /* Gain or lose and Money flow drop down; the choice is kept */
+  const hd = e.target.closest('.dhead');
+  if (hd) {
+    const card = hd.closest('.dcard'), open = card.classList.toggle('open');
+    hd.setAttribute('aria-expanded', String(open));
+    state.panels[hd.dataset.d] = open ? 1 : 0;
+    store.set(K_PANELS, state.panels);
+    return;
+  }
+  /* each dashboard folds to its header, like the Diary's log sections */
+  const row = e.target.closest('.msec.canfold > .mrow');
+  if (row && !e.target.closest('button')) {
+    const sec = row.parentNode, fold = sec.classList.toggle('folded');
+    sec.classList.toggle('opening', !fold);
+    row.querySelector('.mname').setAttribute('aria-expanded', String(!fold));
+    state.folds[sec.dataset.sec] = fold ? 1 : 0;
+    store.set(K_FOLD, state.folds);
+    if (!fold) mountYear();
   }
 });
+$('view-diary').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target.closest('.dhead, .mname[role="button"], .darc, #ringCenter, [data-connect]');
+  if (t && t === e.target) { e.preventDefault(); t.click(); }
+});
+$('view-progress').addEventListener('click', e => {
+  if (e.target.closest('#progBack')) return showView('diary');
+  if (e.target.closest('#progressInfo')) return openInfo('How the score works', scoreInfo(state.R));
+  if (common(e)) return;
+  const m = e.target.closest('[data-month]');
+  if (m) { state.sel = +m.dataset.month; state.page = state.sel >= 6 ? 1 : 0; paintHome(); showView('diary'); }
+});
+$('view-foods').addEventListener('click', e => {
+  const pb = e.target.closest('[data-plan]');
+  if (pb) { state.plan = pb.dataset.plan; paintPlan(); $('view-foods').scrollTop = 0; return; }
+  const sc = e.target.closest('[data-sc]');
+  if (sc) { state.scenario = sc.dataset.sc; const v = $('view-foods'), y = v.scrollTop; paintPlan(); v.scrollTop = y; return; }
+  common(e);
+});
+$('view-profile').addEventListener('click', e => { common(e); });
+$('view-profile').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-connect]')) { e.preventDefault(); openConnect(); } });
+$('view-settings').addEventListener('click', e => {
+  if (e.target.closest('#settingsBack')) return showView(state.back || 'profile');
+  const tp = e.target.closest('.themepick[data-c]');
+  if (tp) { setThemeColor(tp.dataset.c); render(); return; }
+  const lk = e.target.closest('[data-look]');
+  if (lk) { window.walletLook?.set(lk.dataset.look); paintSettings(); return; }
+  if (e.target.closest('[data-disconnect]')) return disconnect();
+  common(e);
+});
+$('view-settings').addEventListener('input', e => {
+  if (e.target.id === 'themeCustom') { setThemeColor(e.target.value); paintDock(); }
+  if (e.target.id === 'sName') store.set(K_NAME, e.target.value.trim());
+});
+$('view-settings').addEventListener('change', e => {
+  if (e.target.id === 'themeCustom' || e.target.id === 'sName') render();
+});
+document.querySelector('.tabbar').addEventListener('click', e => {
+  if (e.target.closest('#tabFab')) return openLibrary();
+  const t = e.target.closest('.tab[data-v]');
+  if (t) showView(t.dataset.v);
+});
 
+/* the bar and the clock strip follow the page */
+(() => {
+  const nav = document.querySelector('.tabbar.dock');
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => paintDockBg()).observe(nav);
+  else window.addEventListener('resize', paintDockBg);
+  document.addEventListener('scroll', paintStatusBand, { capture: true, passive: true });
+  window.addEventListener('resize', paintStatusBand);
+})();
+
+/* ---------------- boot ---------------- */
 const conf = sync.getConf(), cache = sync.getCache();
 if (cache) state.histError = cache.raw.historyError || '';
 if (conf && cache && load(cache.raw, 'sheet', cache.at)) refresh();

@@ -1,8 +1,8 @@
 /* The cards in the wallet and what's printed on their faces. */
-import { money, signed, pct, esc, signedInt } from './format.js?v=3.0.0';
-import { spark } from './charts.js?v=3.0.0';
-import { I } from './icons.js?v=3.0.0';
-import { scoreBand } from './model.js?v=3.0.0';
+import { money, signed, pct, esc, signedInt } from './format.js?v=4.0.0';
+import { spark } from './charts.js?v=4.0.0';
+import { I } from './icons.js?v=4.0.0';
+import { scoreBand } from './model.js?v=4.0.0';
 
 const CREDIT_THEMES = ['titanium', 'midnight', 'rose', 'graphite'];
 const slug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -93,7 +93,7 @@ export function face(card, M) {
       const live = M.cards.filter(c => c.current), bal = live.reduce((a, c) => a + (c.current.balance || 0), 0);
       const lim = live.reduce((a, c) => a + (c.current.limit || 0), 0), f = M.fico.last;
       return `<div class="cf cf-credit">${top('Credit', `<span class="cf-nfc">${I.contactless}</span>`)}
-        <div class="chip" aria-hidden="true"></div>
+        <div class="wchip" aria-hidden="true"></div>
         <div class="cf-mid"><div class="cf-label">${M.cards.length} card${M.cards.length === 1 ? '' : 's'} · balance</div>
         <div class="cf-value">${money(bal, true)}</div>
         <div class="cf-sub"><span>${lim ? pct(bal / lim, 1) + ' used' : ''}</span><span>${f ? `Score ${f.score} · ${esc(scoreBand(f.score))}` : ''}</span></div></div></div>`;
@@ -102,7 +102,7 @@ export function face(card, M) {
       const c = card.card, cur = c.current;
       const bal = cur ? cur.balance : 0;
       return `<div class="cf cf-credit">${top(c.name, `<span class="cf-nfc">${I.contactless}</span>`)}
-        <div class="chip" aria-hidden="true"></div>
+        <div class="wchip" aria-hidden="true"></div>
         <div class="cf-mid"><div class="cf-label">${c.isNew ? 'New card · first statement' : 'Balance · ' + esc(cur.label)}</div>
         <div class="cf-value">${money(bal, true)}</div>
         <div class="cf-sub"><span>${cur ? pct(cur.util, cur.util > 0 && cur.util < 0.01 ? 2 : 1) + ' used' : ''}</span><span>${cur ? money(cur.limit) + ' limit' : ''}</span></div></div></div>`;

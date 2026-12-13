@@ -9,25 +9,33 @@ app. It reads your own **Google Sheet** planner, so when you update the sheet, W
 
 **Live:** https://jacob-hoffman03.github.io/Financial-Application/
 
+Since 4.0 Wallet uses the **Fuel** app's layout, type (Poppins) and look: the same coloured hero,
+dial, month rings, drop-down tiles, folded dashboards, sheets and bottom bar, with money in place of
+food. It sizes itself to the phone, keeps clear of the notch and the home bar, and nothing scrolls
+under the bar.
+
 ## The bar
 
 **Home** on the left, **Profile** on the right, and in the middle a round **wallet** button with
-**Plan** joined underneath it.
+**Plan** joined underneath it. The ring around Home is the last finished month's score.
 
 ### Home: monthly savings
 
 - **Month strip**: Jan to Dec, six at a time. Each finished month shows its score; the running month
   is dotted until it ends. Home opens on the last finished month.
-- **The gauge**: what you saved that month against the goal. The goal sits two thirds of the way
-  round, so a good month can run ahead of it. The three inner segments are the month's medals, and
-  the score runs along the bottom.
+- **The dial**: the top arc fills as you save toward the month's goal; past it, a green *ahead* arc
+  runs over it (full at 150%). Under the bottom, three inner arcs score **Pay** (take-home against
+  your average), **Spending** (card spending against usual) and **Kept** (the share of pay you kept
+  against the share the goal needs), and the outer arc is the month's score, red to green. Tap any
+  of it for what it means.
 - **Medals**: *Goal* (saved the goal), *Covered* (pay covered bills and spending), *Lean* (card
   spending at or under your usual).
 - **Saved**: the change in checking, savings and your certificate when the history sheet has bank
   statements for that month; otherwise take-home minus bills minus card spending beyond bills.
 - **Score**: saved ÷ goal, up to 100. The goal is your sheet's own savings goal (else the plan's
   safe-to-save amount).
-- **Progress**: every finished month's score and medals. **Gain or lose**: against the month before,
+- **Progress** (the button in the hero): the year's savings against the goal, every finished month's
+  score and medals. **vs last month** (the left tile under the dial): against the month before,
   what changed and what to improve. **Money flow**: where that month's take-home went.
 - **Tiles**: income, bills, spending and tips for the month, each against your usual.
 - **Dashboards**: Savings, Income, Spending, Bills, Credit and the year in review, each folded up
@@ -44,8 +52,9 @@ What's ahead: the save plan, the next months, next year, and what if you lose a 
 
 ### Profile
 
-Light, dark or automatic mode and an accent colour; the Google Sheet and history sheet; sync;
-exports (monthly scores as CSV, everything Wallet read as JSON).
+Your savings goal, the Google Sheet and how well it checks out, the tools (wallet, progress, plan,
+sheet check) and exports (monthly scores as CSV, everything Wallet read as JSON). The gear opens
+**Settings**: your name, the theme colour, Light, Dark or Auto, the linked sheets and sync.
 
 ## In detail
 
@@ -178,10 +187,18 @@ Blank or merged cells, extra tabs and tab order don't matter.
 
 No build step: plain HTML, CSS and JavaScript modules.
 
+- `styles.css` is the Fuel app's stylesheet, unchanged; `wallet.css` adds what money needs (the
+  cards, the planners' charts, the money colours). Many Fuel rules hang on ids (`#view-diary`,
+  `#diaryPair`, `#wtHero`, `#profPanels`…) and on direct children, so the page builders keep them;
+  `tests/pages.test.mjs` pins them.
+- `js/theme.js` (Light / Dark / Auto) loads before the page draws. `js/ui.js` holds Fuel's sheets,
+  squares and medals; `js/home.js`, `js/progress.js`, `js/planview.js` and `js/profile.js` build
+  the pages; `js/app.js` wires them up.
+
 ```bash
 npm run serve        # http://localhost:5173
-npm test             # parser and model tests on the demo data
-npm run bump -- 1.4.0  # set the version on index.html and every module import (cache-busting)
+npm test             # parser, model and page tests on the demo data
+npm run bump -- 4.0.1  # set the version on index.html and every module import (cache-busting)
 npm run icons        # redraw icons/*.png
 ```
 

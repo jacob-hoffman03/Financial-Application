@@ -1,6 +1,6 @@
 /* Turns the parsed planner into what the screens show: monthly flow, scenarios, forecasts,
    goals and the short predictions on the home screen. Pure functions; no DOM. */
-import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=3.0.0';
+import { MONTHS, money, signed, pct, monthName, monthYear, signedInt } from './format.js?v=4.0.0';
 
 /* one color per category, the way the Health page colors heart, activity and sleep */
 export const CAT = {

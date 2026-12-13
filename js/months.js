@@ -1,7 +1,7 @@
 /* Month by month, finished months only. Live numbers are too scattered across accounts to trust
    mid-month, so a month counts once it's over: what came in, what went out, what you kept, and a
    score against the save goal. Pure functions; no DOM. */
-import { MONTHS, money, signed } from './format.js?v=3.0.0';
+import { MONTHS, money, signed } from './format.js?v=4.0.0';
 
 const sum = a => a.reduce((s, v) => s + (v || 0), 0);
 const mean = a => (a.length ? sum(a) / a.length : 0);
@@ -95,4 +95,10 @@ export function insights(R, r) {
     vsAvg: A ? r2(r.saved - A.saved) : null,
     why, fix,
   };
+}
+
+/* every finished month as CSV, for the Profile export */
+export function monthsCsv(R) {
+  return ['month,take_home,tips,bills,card_spending,saved,saved_from,goal,score,medal_goal,medal_covered,medal_lean',
+    ...R.done.map(r => [`${r.year}-${String(r.m + 1).padStart(2, '0')}`, r.income, r.tips, r.bills, r.spend, r.saved, r.source, Math.round(r.goal * 100) / 100, r.score, +r.medals.goal, +r.medals.covered, +r.medals.lean].join(','))].join('\n');
 }
